@@ -157,20 +157,33 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   =elc-<major>.<minor>/= (see *Startup performance*), so two Emacs versions can share the
   same checkout without either one loading the other's build.
 
-  Two builds are installed side by side: Emacs 29.4 from =/Applications/Emacs.app=
-  (Homebrew cask, =/opt/homebrew/bin/emacs= symlinks to it) with 306 packages in
-  =elpa-29.4=, and =emacs-plus@30= (tap ~d12frosted/emacs-plus~) -- 30.2 with
-  libgccjit/native compilation and a GUI app -- with its own =elpa-30.2=.  The plain
-  =/opt/homebrew/Cellar/emacs/30.2= is a terminal-only build with =native-comp=nil=
-  and is not an upgrade path.
+  Two builds are installed: =emacs-plus@30= (tap ~d12frosted/emacs-plus~, 30.2 with
+  libgccjit/native compilation) is the default -- =/opt/homebrew/bin/emacs=,
+  =emacsclient= and =emacs-30.2= are its links, =/Applications/Emacs.app= is a
+  symlink to its keg bundle, and its packages live in =elpa-30.2= with byte-code in
+  =elc-30.2/=.  The old Emacs 29.4 app was kept, renamed, at
+  =~/Applications/Emacs-29.4.app= as the fallback; it still uses =elpa-29.4= and
+  =elc-29.4/= (306 packages).  The plain =/opt/homebrew/Cellar/emacs/30.2= formula
+  is a terminal-only build with =native-comp=nil=, and cannot be removed because
+  the =cask= formula depends on it.
 
-  =brew install emacs-plus@30= is versioned and therefore not linked, so its binaries
-  stay under the keg: the batch binary is
+  =brew install emacs-plus@30= is versioned and therefore not linked by default, so
+  its binaries stay under the keg: the batch binary is
   =/opt/homebrew/opt/emacs-plus@30/bin/emacs-30.2= and the GUI app is
-  =/opt/homebrew/opt/emacs-plus@30/Emacs.app=.  There is no =emacs-30=.
+  =/opt/homebrew/opt/emacs-plus@30/Emacs.app=.  There is no =emacs-30=.  To make it
+  the default build:
 
   #+begin_src sh
-  brew install emacs-plus@30                        # /Applications/Emacs.app 29.4 stays put
+  brew link --overwrite d12frosted/emacs-plus/emacs-plus@30   # emacs, emacsclient, ...
+  ln -s /opt/homebrew/opt/emacs-plus@30/Emacs.app /Applications/Emacs.app
+  #+end_src
+
+  The =-overwrite= matters: the =emacs= formula (the terminal-only 30.2 that =cask=
+  needs) ships its own =emacs-30.2= in =/opt/homebrew/bin=, and emacs-plus takes
+  those names over.  Do not try to ~brew uninstall emacs~ to clear the clash;
+  =cask= requires it.
+
+  #+begin_src sh
   E=/opt/homebrew/opt/emacs-plus@30/bin/emacs-30.2
 
   # first start: init-elpa's `require-package' installs what is missing into elpa-30.2
@@ -180,9 +193,6 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   # build this config's byte-code for the new version, then measure
   EMACS=$E scripts/compile-config.sh
   EMACS=$E scripts/bench-startup.sh 3
-
-  # launch the new app, keep the old one as the fallback
-  open -a /opt/homebrew/opt/emacs-plus@30/Emacs.app
   #+end_src
 
   Note =sh -e=: upstream's =test-startup.sh= declares =-e= in its shebang, but that is
@@ -215,9 +225,14 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   Both scripts honour =EMACS=, so nothing needs editing to point them at another build;
   =scripts/compile-config.sh= derives =elpa-<v>= and =elc-<v>= from the *running* Emacs.
 
-  Rollback is a launch, not a reinstall: the 29.4 app keeps using =elpa-29.4/= and
-  =elc-29.4/= untouched, and =emacsclient= keeps its socket under
-  =~/.emacs.d/server/= for whichever server started first.
+  Rollback is a launch, not a reinstall: =~/Applications/Emacs-29.4.app= still uses
+  =elpa-29.4/= and =elc-29.4/= untouched, so opening it restores the previous editor
+  exactly -- but the =emacsclient= in =/opt/homebrew/bin= now speaks 30.2, so use
+  =~/Applications/Emacs-29.4.app/Contents/MacOS/emacsclient= with the fallback (the
+  socket in =~/.emacs.d/server/= belongs to whichever server started first).
+  Reinstalling 29.4 also means rebuilding =~/.emacs.d/server/=.  Nothing else is
+  ABI-bound: no Emacs dynamic module is built here (=rime= draws its candidates from
+  Squirrel through =sis=, so no =rime-emacs-module.so= exists to recompile).
 
   Expect on Emacs 30: bundled Org 9.7 (instead of 9.6), eglot's per-connection event
   buffer, =eglot-semantic-tokens-mode= (the fork's =my-eglot.el= guard already tolerates
