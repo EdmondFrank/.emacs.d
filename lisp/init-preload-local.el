@@ -32,8 +32,12 @@
 ;; file at every start ("Cannot look up .eln file for ... because no source file
 ;; was found for it").  No Lisp variable silences that check; this only stops the
 ;; reports (the config stays byte-code only -- see scripts/compile-config.el for
-;; why mirroring the sources in does not work).
+;; why mirroring the sources in does not work).  Note that `comp-run' declares
+;; the variable with a delayed initializer which re-applies its default when that
+;; file loads, so a bare `setq' here is not enough.
 (setq native-comp-async-report-warnings-errors nil)
+(with-eval-after-load 'comp-run
+  (setq native-comp-async-report-warnings-errors nil))
 
 ;; This fork completes in the minibuffer with ivy/counsel (see my-ivy.el), not
 ;; with vertico/embark/consult.  Marking the feature as provided turns

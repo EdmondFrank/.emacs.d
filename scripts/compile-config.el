@@ -25,17 +25,21 @@
 (setq byte-compile-dest-file-function
       (lambda (src)
         (let* ((root (expand-file-name "lisp/" default-directory))
-               (abs (expand-file-name src))
-               (rel (if (string-prefix-p root abs)
-                        (string-remove-prefix root abs)
-                      (file-name-nondirectory abs)))
-               ;; `byte-compile-dest-file-function' must return the complete
-               ;; destination name, extension included.
-               (dest (concat (file-name-sans-extension
-                              (expand-file-name rel my/compile-output))
-                             ".elc")))
-          (make-directory (file-name-directory dest) t)
-          dest)))
+               (abs (expand-file-name src)))
+          (if (string-prefix-p root abs)
+              (let ((dest (concat (file-name-sans-extension
+                                   (expand-file-name (string-remove-prefix root abs)
+                                                     my/compile-output))
+                                  ".elc")))
+                (make-directory (file-name-directory dest) t)
+                dest)
+            ;; Anything outside lisp/ -- a package being installed mid-build,
+            ;; say -- keeps its own destination, or its .elc lands flat in the
+            ;; build tree where it has no source beside it and is then reported
+            ;; by the native compiler on every start.
+            (if (fboundp 'byte-compile--default-dest-file)
+                (byte-compile--default-dest-file src)
+              (concat (file-name-sans-extension abs) ".elc"))))))
 
 ;; Helpers/macros the config's own files use at top level.  my-utils defines
 ;; the `after-load' alias to `with-eval-after-load' that third-party snippets

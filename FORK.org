@@ -159,8 +159,20 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   newer than the =.elc= they sit next to, ~load-prefer-newer~ prefers them, and a macro
   defined in one interpreted file is then applied as a function from a compiled one.
   The config therefore stays byte-code only and =init-preload-local.el= sets
-  ~native-comp-async-report-warnings-errors~ to nil; packages, which ship sources beside
-  their =.elc=, are natively compiled as usual (=eln-cache/=).
+  ~native-comp-async-report-warnings-errors~ to nil (twice: ~comp-run~ declares it
+  with a delayed initializer that re-applies the default when that file loads).
+  =compile-config.el= redirects only files under =lisp/= into the build tree -- when
+  it redirected everything, a package installed by a startup mid-build left its
+  =.elc= flat in =elc-<v>/= with no source beside it, and those were reported the
+  same way on every start.  Packages ship sources beside their =.elc=, so they are
+  natively compiled as usual (=eln-cache/=).
+
+  *Tree-sitter grammars* are not shipped: ~lisp/init-treesitter.el~ only scans
+  =~/.emacs.d/tree-sitter/= for =libtree-sitter-*= libraries.  Emacs 30 has no default
+  ~treesit-language-source-alist~ (31 does), so =lisp/local/my-treesitter.el= names the
+  repositories for the grammars in use; install one with =M-x
+  treesit-install-language-grammar RET go RET= (the same call works in =--batch=) when a
+  =-ts-mode= starts warning that its grammar is unavailable.
 * Upgrading Emacs
 
   Nothing in the config is version-pinned by accident: packages live in
