@@ -23,5 +23,17 @@
 
 (add-hook 'after-init-hook 'session-initialize)
 
+;; Upstream's init-sessions.el times every restored buffer and messages the
+;; result -- "Desktop: 1016.49ms to restore ~/GTD/2026-11-19.md" -- which is 148
+;; lines of echo-area noise for this desktop, and it keeps trickling in while
+;; the remaining buffers load lazily.  Advising `desktop-create-buffer' (the
+;; function upstream wraps) also covers those lazy restores.
+(defun my/sessions-restore-quietly (orig &rest args)
+  "Call ORIG with progress messages suppressed."
+  (let ((inhibit-message t))
+    (apply orig args)))
+
+(advice-add 'desktop-create-buffer :around #'my/sessions-restore-quietly)
+
 (provide 'my-sessions)
 ;;; my-sessions.el ends here

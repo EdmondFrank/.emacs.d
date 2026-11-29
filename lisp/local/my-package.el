@@ -48,7 +48,8 @@
   (if (and package-archive-contents
            (not (assoc package package-archive-contents)))
       (progn
-        (message "Package `%s' is in no known archive, not installing" package)
+        (when init-file-debug
+          (message "Package `%s' is in no known archive, not installing" package))
         nil)
     (funcall orig package min-version no-refresh)))
 

@@ -150,6 +150,17 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   ~require~ of a package with autoloads is usually just 0.5-1.5s of startup for nothing.
   Commands that are only referenced from a transient menu or a key still work, because
   the autoload resolves at first use.
+
+  *No native compilation of this config.*  Emacs 30 maps each loaded =.elc= back to its
+  =.el= to find or build the matching =.eln=, and warns "Cannot look up .eln file for X
+  because no source file was found for it" for a =.elc= with no source beside it -- which
+  is every file in =elc-<v>/=.  The check lives in C, so no variable silences it, and
+  mirroring the sources into the build tree as symlinks does not work: the links are
+  newer than the =.elc= they sit next to, ~load-prefer-newer~ prefers them, and a macro
+  defined in one interpreted file is then applied as a function from a compiled one.
+  The config therefore stays byte-code only and =init-preload-local.el= sets
+  ~native-comp-async-report-warnings-errors~ to nil; packages, which ship sources beside
+  their =.elc=, are natively compiled as usual (=eln-cache/=).
 * Upgrading Emacs
 
   Nothing in the config is version-pinned by accident: packages live in
@@ -218,6 +229,18 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
     resolves to the built-in copy and =elpa-30.2= has no such directory.
   - Do not run two =test-startup.sh= at once: they share ~server/~ and undo-tree files
     and produce spurious backtraces.
+
+  *Noise on the first GUI start*, and where it comes from:
+
+  - Upstream's =init-sessions.el= messages "Desktop: %.2fms to restore <file>" once per
+    restored buffer -- 148 lines here.  =my-sessions.el= advises ~desktop-create-buffer~
+    to bind ~inhibit-message~, which covers the lazy restores too.
+  - "Buffer has been modified since undo-tree history was saved to ..." means the file
+    changed on disk since that history was written; the history is skipped, not damaged.
+    Deleting the stale =~/.emacs.d/undo/=.=~undo-tree~= files silences it once.
+  - "[Exhub] Application has exited" repeated, plus websocket errors, means a *previous*
+    Emacs session still owns port 9069.  Quit it (or ~kill~ the orphaned =beam.smp~)
+    rather than letting both fight over the backend.
 
   Measured with =scripts/bench-startup.sh 3=: 29.4 ~6.0s, 30.2 ~2.5s (262 packages,
   867 features).  Most of the initial 30.2 gap was the =init-docker= refresh above.

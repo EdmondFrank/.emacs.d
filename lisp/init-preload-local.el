@@ -27,6 +27,14 @@
     (add-to-list 'load-path (expand-file-name "local/" elc))
     (setq load-prefer-newer t)))
 
+;; The build tree holds .elc with their sources left in lisp/, so Emacs 30's
+;; native compiler cannot map them to an .eln and reports one C-level warning per
+;; file at every start ("Cannot look up .eln file for ... because no source file
+;; was found for it").  No Lisp variable silences that check; this only stops the
+;; reports (the config stays byte-code only -- see scripts/compile-config.el for
+;; why mirroring the sources in does not work).
+(setq native-comp-async-report-warnings-errors nil)
+
 ;; This fork completes in the minibuffer with ivy/counsel (see my-ivy.el), not
 ;; with vertico/embark/consult.  Marking the feature as provided turns
 ;; upstream init.el's `(require 'init-minibuffer)' into a no-op without

@@ -62,6 +62,17 @@
   (dolist (f files)
     (byte-compile-file f)))
 
+;; No sources are mirrored into the build tree, though that is what Emacs 30's
+;; native compiler wants: it maps each loaded .elc back to its .el to find or
+;; build the .eln, and warns "Cannot look up .eln file for X" when the source is
+;; not beside the .elc.  Symlinking lisp/*.el into elc-<v>/ was tried and breaks
+;; startup: the links are created after compilation, so `load-prefer-newer'
+;; (set in init-preload-local.el) sees a "newer" source next to every .elc and
+;; loads the .el instead, mixing interpreted and byte-compiled files until
+;; `sanityinc/fullframe-mode' -- a macro defined in init-utils -- is applied as a
+;; function from init-ibuffer.  The config therefore stays byte-code only, and
+;; init-preload-local.el turns the compiler's report off.
+
 (princ (format "\ncompiled %d files into %s\n"
                (length (directory-files-recursively my/compile-output "\\.elc\\'"))
                my/compile-output))
