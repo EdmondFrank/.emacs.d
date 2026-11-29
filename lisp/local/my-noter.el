@@ -30,7 +30,10 @@
         (deft-recursive t)
         (deft-extensions '("org")))
     (deft)))
-(require 'ox-org)
+;; Loading `ox-org' drags in ox + org-element (~1.9s at startup) and only
+;; matters once an Org export runs, so register it behind the export library.
+(with-eval-after-load 'ox
+  (require 'ox-org))
 :ensure t
 (setq org-mind-map-engine "dot")       ; Default. Directed Graph
 (setq org-mind-map-include-text t)

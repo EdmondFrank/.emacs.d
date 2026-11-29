@@ -55,6 +55,9 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   scripts/
     check-upstream-purity.sh  fails if any upstream file was modified
     sync-upstream.sh          fetch, purity check, merge, startup test
+    compile-config.sh/.el     byte-compile lisp/ and lisp/local/ into elc/
+    bench-startup.sh/.el      measure init time and the slowest requires
+  elc/                        build output of compile-config.sh (gitignored)
   #+end_src
 
   The naming is the point: when upstream's =init-git.el= changes, the file to look at is
@@ -118,4 +121,29 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
 
   To disable an upstream module wholesale, ~(provide 'init-<module>)~ in
   =init-preload-local.el= makes upstream's ~(require 'init-<module>)~ a no-op (that is how
-  vertico is replaced by ivy).
+  vertico is replaced by ivy).* Startup performance
+
+  Two scripts, meant to be run from the repo root:
+
+  #+begin_src sh
+  scripts/bench-startup.sh 3     # 3 batch starts: total ms + slowest requires
+  scripts/compile-config.sh      # rebuild elc/ after editing anything in lisp/
+  #+end_src
+
+  *Byte-compiled config.*  =compile-config.sh= compiles =lisp/init-*.el= and
+  =lisp/local/my-*.el= into =elc/=, mirroring the source tree, instead of beside the
+  sources: =lisp/.dir-locals.el= (upstream) sets =no-byte-compile= precisely to keep the
+  upstream tree clean, and the build script points ~dir-locals-file~ at a name that never
+  exists while it runs.  =lisp/init-preload-local.el= prepends =elc/= and =elc/local/= to
+  ~load-path~, so every later ~require~ picks up the =.elc=.  =load-prefer-newer= is on, so
+  an edited-but-not-recompiled source wins over its stale byte-code -- forgetting to
+  rebuild is never a silent bug, only a slower start.
+
+  *Deferred libraries.*  Anything that costs seconds and is reached through a key is
+  ~autoload~ed from =lisp/local/= instead of ~require~d: Aider, agent-shell, appine,
+  kubel, the gitee dashboard / blink-search, ExHub's vault and chat, and the Org export
+  backend ~ox-org~ (registered with ~with-eval-after-load 'ox~).  When adding another
+  ~require~ to a =my-*.el= file, check =scripts/bench-startup.sh= first: a top-level
+  ~require~ of a package with autoloads is usually just 0.5-1.5s of startup for nothing.
+  Commands that are only referenced from a transient menu or a key still work, because
+  the autoload resolves at first use.

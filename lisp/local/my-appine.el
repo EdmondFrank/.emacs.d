@@ -3,9 +3,16 @@
 ;;; Code:
 
 (add-to-list 'load-path (expand-file-name "site-lisp/appine" user-emacs-directory))
-(require 'appine)
 
-(setq appine-use-for-org-links t)
+;; `appine' costs ~0.9s to load and is only reached through the keys below (and
+;; the find-file advice, which autoloads `appine-open-file' on demand).
+(autoload 'appine "appine" "Browse the project/buffer tree with Appine." t)
+(autoload 'appine-open-url "appine" "Open URL in Appine." t)
+(autoload 'appine-open-file "appine" "Open FILE in Appine." t)
+
+(with-eval-after-load 'appine
+  (setq appine-use-for-org-links t))
+
 (global-set-key (kbd "C-x a a") 'appine)
 (global-set-key (kbd "C-x a u") 'appine-open-url)
 (global-set-key (kbd "C-x a o") 'appine-open-file)

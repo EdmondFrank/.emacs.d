@@ -1,0 +1,62 @@
+;;; compile-config.el --- Byte-compile the config into elc/  -*- lexical-binding: t; -*-
+;;; Commentary:
+;; Run by scripts/compile-config.sh.  Compiles every file under lisp/ and
+;; lisp/local/ into elc/ (mirroring the tree) instead of writing .elc files
+;; beside the sources: lisp/ belongs to upstream, whose lisp/.dir-locals.el
+;; sets `no-byte-compile' precisely to keep that tree clean.
+;;; Code:
+
+(setq package-user-dir
+      (expand-file-name (format "elpa-%s.%s" emacs-major-version emacs-minor-version)
+                        default-directory))
+(package-initialize)
+
+;; Upstream's lisp/.dir-locals.el is not ours to change; point the lookup at a
+;; name that never exists so `no-byte-compile' does not suppress this build.
+(setq dir-locals-file ".no-dir-locals-for-build")
+
+(defvar my/compile-output (expand-file-name "elc/" default-directory))
+
+(setq byte-compile-dest-file-function
+      (lambda (src)
+        (let* ((root (expand-file-name "lisp/" default-directory))
+               (abs (expand-file-name src))
+               (rel (if (string-prefix-p root abs)
+                        (string-remove-prefix root abs)
+                      (file-name-nondirectory abs)))
+               ;; `byte-compile-dest-file-function' must return the complete
+               ;; destination name, extension included.
+               (dest (concat (file-name-sans-extension
+                              (expand-file-name rel my/compile-output))
+                             ".elc")))
+          (make-directory (file-name-directory dest) t)
+          dest)))
+
+;; Helpers/macros the config's own files use at top level.  my-utils defines
+;; the `after-load' alias to `with-eval-after-load' that third-party snippets
+;; still call, and use-package's macros must exist before `use-package' forms
+;; are compiled or they are emitted as plain function calls.
+(dolist (f '("lisp/init-site-lisp.el" "lisp/init-utils.el" "lisp/init-elpa.el"
+             "lisp/local/my-package.el" "lisp/local/my-utils.el"))
+  (load (expand-file-name f default-directory) nil t))
+(require 'use-package)
+(defvar sanityinc/fullframe-mode)     ; defined by init-utils, used at top level
+
+;; The config's own directories, so compile-time `(require 'init-…)' and
+;; `(require 'my-…)' resolve exactly as they do at startup.
+(dolist (d '("lisp/" "lisp/local/" "site-lisp/agent-shell/fork/" "site-lisp/exhub/vendor/acm/"))
+  (add-to-list 'load-path (expand-file-name d default-directory) t))
+(defvar *is-a-mac*)                  ; init.el's const, referenced at top level
+(setq *is-a-mac* (eq system-type 'darwin))
+(defvar org-capture-templates nil)   ; my-noter pushes onto it at load time
+
+(let ((files (append (directory-files (expand-file-name "lisp" default-directory)
+                                      t "\\.el\\'")
+                     (directory-files (expand-file-name "lisp/local" default-directory)
+                                      t "\\.el\\'"))))
+  (dolist (f files)
+    (byte-compile-file f)))
+
+(princ (format "\ncompiled %d files into %s\n"
+               (length (directory-files-recursively my/compile-output "\\.elc\\'"))
+               my/compile-output))

@@ -1,6 +1,7 @@
 ;;; my-functions.el --- customize functions -*- lexical-binding: t -*-
 ;;; Commentary:
-(require 'org-element)
+;; `org-element' is autoloaded from org.el (`org-element-context' and friends),
+;; so requiring it here would only add ~1.4s of startup cost.
 
 ;;; Code:
 ;; 优化卡顿
@@ -101,8 +102,9 @@ the directory containing .git (if any)."
           (error "Could not extract link text"))
         (message "Copied link text: %s" (car kill-ring))))))
 
-(define-key org-mode-map (kbd "C-x C-l") 'org-copy-link-url)
-(define-key org-mode-map (kbd "C-x C-k") 'org-copy-link-text)
+(with-eval-after-load 'org
+  (define-key org-mode-map (kbd "C-x C-l") 'org-copy-link-url)
+  (define-key org-mode-map (kbd "C-x C-k") 'org-copy-link-text))
 
 (defun pandora ()
   "Start a vterm terminal, run the pandora COMMAND, and rename the buffer to 'pandora'."

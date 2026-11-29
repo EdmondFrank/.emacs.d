@@ -9,15 +9,32 @@
 (exhub-start-elixir)
 (exhub-start)
 
-(require 'exhub-chat)
+;; `exhub-chat' and `exhub-vault' between them pull in Org and ~2.5s of Lisp;
+;; every command they define carries an autoload cookie, so defer both.
+(autoload 'exhub-chat "exhub-chat" "Chat with the ExHub backend." t)
+(autoload 'exhub-chat-with-temp-buffer "exhub-chat" nil t)
+(autoload 'exhub-chat-with-multiline "exhub-chat" nil t)
+(autoload 'exhub-chat-with-multiline-with-temp-buffer "exhub-chat" nil t)
 (require 'exhub-translate)
 (require 'exhub-tool)
 (require 'exhub-agent)
 (require 'exhub-file)
 (require 'exhub-fim)
-(require 'exhub-vault)
-(require 'exhub-gitee-dashboard)
-(require 'blink-search-exhub)
+(autoload 'exhub-vault-mode "exhub-vault" "Toggle the ExHub vault view." t)
+(autoload 'exhub-vault-insert-secret "exhub-vault" nil t)
+(autoload 'exhub-vault-decrypt-and-copy "exhub-vault" nil t)
+(autoload 'exhub-vault-decrypt-and-show "exhub-vault" nil t)
+(autoload 'exhub-vault-call "exhub-vault" nil t)
+;; The gitee dashboard (and the blink-search frontend it drags in) costs ~0.9s
+;; to load and is only reached from `C-x b' and the `C-c e g' / `C-c e s'
+;; trees, so both are autoloaded instead of required.  `exhub-keys' itself only
+;; names the commands, so the trees still work.
+(autoload 'blink-search-exhub "blink-search-exhub" "Search buffers, files and symbols." t)
+(autoload 'exhub-gitee-dashboard "exhub-gitee-dashboard" "Show the Gitee dashboard." t)
+(autoload 'exhub-gitee-dashboard-refresh "exhub-gitee-dashboard" nil t)
+(autoload 'exhub-gitee-dashboard-browse "exhub-gitee-dashboard" nil t)
+(autoload 'exhub-gitee-dashboard-open-detail "exhub-gitee-dashboard" nil t)
+(autoload 'exhub-gitee-dashboard-set-enterprise "exhub-gitee-dashboard" nil t)
 (require 'exhub-keys)
 
 ;; `C-c e' is the single entry point to every ExHub command that has no short

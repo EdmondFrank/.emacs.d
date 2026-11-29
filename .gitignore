@@ -85,6 +85,8 @@ snails.db
 
 # --- fork additions (see FORK.org) ---------------------------------------
 .DS_Store
+# byte-compiled config, produced by scripts/compile-config.sh
+/elc/
 /blink-search-kv.db
 # stray third-party checkouts used while developing, not part of the config
 /acp/

@@ -9,15 +9,18 @@
 
 ;;--- site-lisp libraries ------------------------------------------------
 (add-to-list 'load-path (expand-file-name "site-lisp/kubel" user-emacs-directory))
-(require 'kubel)
-(setq kubel-kubectl "/Users/edmondfrank/.docker/bin/kubectl")
+;; `kubel' costs ~0.4s and is entered through its own command, so load it then.
+(autoload 'kubel "kubel" "Browse Kubernetes resources in a buffer." t)
+(with-eval-after-load 'kubel
+  (setq kubel-kubectl "/Users/edmondfrank/.docker/bin/kubectl"))
 
 (add-to-list 'load-path (expand-file-name "site-lisp/yasnippet" user-emacs-directory))
 (require 'yasnippet)
 (yas-global-mode 1)
 
-(when (maybe-require-package 'daemons)
-  (require 'daemons nil t))
+;; Installed for `M-x daemons' only: requiring it cost ~0.5s of startup, and its
+;; autoloads already cover the commands.
+(maybe-require-package 'daemons)
 
 ;; Upstream starts `uptimes' from `after-init-hook'; this fork has always left
 ;; it off (unused mode-line widget).  Dropping the hook entry is cheaper than

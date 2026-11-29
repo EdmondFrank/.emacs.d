@@ -4,11 +4,10 @@
 (require 'exhub-translate)
 
 (use-package agent-shell
-  ;; `use-package-always-defer' is set globally (see my-package.el), which
-  ;; would defer agent-shell forever: the load-path checkout has no autoloads
-  ;; and the transient menu below references its commands.  `:demand' forces
-  ;; the package to load at startup so those commands are defined.
-  :demand t
+  ;; Deferred: the package costs ~1.1s to load and the checkout ships no
+  ;; autoloads, so `my/agent-shell-menu' below requires it before showing the
+  ;; transient menu.  Nothing else in the config loads agent-shell at startup.
+  :defer t
   :load-path (lambda () (expand-file-name "site-lisp/agent-shell" user-emacs-directory))
   :config
   (require 'transient)
@@ -184,7 +183,13 @@ the exhub-translate fix-grammar action."
     ("@" "Insert Relative Path" projectile-insert-relative-path)
     ]])
 
-(global-set-key (kbd "M-q") 'agent-shell-transient-menu)
+(defun my/agent-shell-menu ()
+  "Load `agent-shell' and show its transient menu."
+  (interactive)
+  (require 'agent-shell)
+  (call-interactively #'agent-shell-transient-menu))
+
+(global-set-key (kbd "M-q") #'my/agent-shell-menu)
 
 (provide 'my-agent)
 ;;; my-agent.el ends here
