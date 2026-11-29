@@ -99,3 +99,5 @@ snails.db
 # runtime caches that land in user-emacs-directory
 /projectile-frecency.eld
 erl_crash.dump
+# local code-signing identity for Emacs.app (scripts/sign-emacs.sh); holds a private key
+/.signing/

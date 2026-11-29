@@ -282,3 +282,71 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   <30.1 and skips them today).  On 30.2 the config starts clean with no further fork
   changes; native compilation adds =eln-cache/= (already gitignored) beside =elc-30.2/=,
   and the first handful of starts get faster as it fills.
+* macOS permissions (TCC)
+
+  Privacy grants (Full Disk Access, Files and Folders, Automation) are keyed to the
+  app's *code signature*, not to its path.  The =emacs-plus= bundle is ad-hoc signed
+  with no team id, so its designated requirement is a =cdhash H"..."= -- a hash of that
+  one binary:
+
+  #+begin_src sh
+  codesign -d -r- /opt/homebrew/opt/emacs-plus@30/Emacs.app
+  # designated => cdhash H"4eb06092..."
+  #+end_src
+
+  Nothing is inherited when the binary changes (29.4 -> 30.2 needed re-granting), and
+  every =brew upgrade= produces a new hash that silently orphans the old grant.  The fix
+  is to sign the bundle with a stable local identity, which makes the requirement
+  version-independent:
+
+  #+begin_src sh
+  scripts/sign-emacs.sh                 # after every brew upgrade emacs-plus@30
+  codesign -d -r- /opt/homebrew/opt/emacs-plus@30/Emacs.app
+  # designated => identifier "org.gnu.Emacs" and certificate leaf = H"bd24bafc..."
+  #+end_src
+
+  The identity (=Emacs Local Signing=: self-signed code-signing certificate, ten years,
+  trusted for code signing in the login keychain) and its key live in
+  =~/.emacs.d/.signing/= -- gitignored, key at =0600=.  To recreate it:
+
+  #+begin_src sh
+  D=~/.emacs.d/.signing && mkdir -p "$D" && chmod 700 "$D"
+  # cert.cnf: [dn] CN=Emacs Local Signing
+  #           [ext] basicConstraints=critical,CA:false
+  #                 keyUsage=critical,digitalSignature
+  #                 extendedKeyUsage=critical,codeSigning
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$D/emacs-signing.key" \
+    -out "$D/emacs-signing.crt" -days 3650 -config "$D/cert.cnf" -extensions ext
+  # a throwaway password: `security import' rejects an empty one (MAC verification failed)
+  openssl pkcs12 -export -inkey "$D/emacs-signing.key" -in "$D/emacs-signing.crt" \
+    -out "$D/id.p12" -passout pass:temp -name "Emacs Local Signing"
+  security import "$D/id.p12" -k ~/Library/Keychains/login.keychain-db -P temp \
+    -T /usr/bin/codesign -A
+  rm -f "$D/id.p12"
+  security add-trusted-cert -r trustRoot -p codeSign \
+    -k ~/Library/Keychains/login.keychain-db "$D/emacs-signing.crt"
+  #+end_src
+
+  Without =add-trusted-cert= the identity still signs but only shows under
+  ~security find-identity -p codesigning~ (no =-v=) and keychain prompts become likely.
+
+  What this config needs, and what it does not: *Full Disk Access* -- add
+  =/Applications/Emacs.app= once; without it ~mdfind= (=init-grep.el=) and
+  dired/projectile walking =~/Documents=, =~/Desktop= or =~/Downloads= keep raising
+  prompts.  Everything else arrives as *Files and Folders* prompts on first use.
+  *Automation* is needed only if =/Applications/org-clock-statusbar.app= exists (the
+  =osascript= hooks in =init-org.el=); *Accessibility*, *Screen Recording* and
+  *Input Monitoring* are unused -- rime candidates come from Squirrel through =sis=,
+  not from posting keys to other apps.
+
+  =tccutil= cannot list grants, only reset them; a stale app leaves orphans behind, so
+  to start from a clean slate:
+
+  #+begin_src sh
+  tccutil reset All org.gnu.Emacs
+  open -R /Applications/Emacs.app
+  open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+  #+end_src
+
+  Then quit and relaunch: TCC reads a process's signature when it starts, so the running
+  instance keeps the old verdicts.
