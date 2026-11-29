@@ -55,9 +55,9 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   scripts/
     check-upstream-purity.sh  fails if any upstream file was modified
     sync-upstream.sh          fetch, purity check, merge, startup test
-    compile-config.sh/.el     byte-compile lisp/ and lisp/local/ into elc/
+    compile-config.sh/.el     byte-compile lisp/ and lisp/local/ into elc-<v>/
     bench-startup.sh/.el      measure init time and the slowest requires
-  elc/                        build output of compile-config.sh (gitignored)
+  elc-<major>.<minor>/        build output of compile-config.sh (gitignored)
   #+end_src
 
   The naming is the point: when upstream's =init-git.el= changes, the file to look at is
@@ -121,20 +121,23 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
 
   To disable an upstream module wholesale, ~(provide 'init-<module>)~ in
   =init-preload-local.el= makes upstream's ~(require 'init-<module>)~ a no-op (that is how
-  vertico is replaced by ivy).* Startup performance
+  vertico is replaced by ivy).
+
+* Startup performance
 
   Two scripts, meant to be run from the repo root:
 
   #+begin_src sh
   scripts/bench-startup.sh 3     # 3 batch starts: total ms + slowest requires
-  scripts/compile-config.sh      # rebuild elc/ after editing anything in lisp/
+  scripts/compile-config.sh      # rebuild elc-<v>/ after editing anything in lisp/
   #+end_src
 
   *Byte-compiled config.*  =compile-config.sh= compiles =lisp/init-*.el= and
-  =lisp/local/my-*.el= into =elc/=, mirroring the source tree, instead of beside the
+  =lisp/local/my-*.el= into =elc-<major>.<minor>/=, mirroring the source tree, instead of beside the
   sources: =lisp/.dir-locals.el= (upstream) sets =no-byte-compile= precisely to keep the
   upstream tree clean, and the build script points ~dir-locals-file~ at a name that never
-  exists while it runs.  =lisp/init-preload-local.el= prepends =elc/= and =elc/local/= to
+  exists while it runs.  =lisp/init-preload-local.el= prepends =elc-<major>.<minor>/= and
+  =elc-<major>.<minor>/local/= to
   ~load-path~, so every later ~require~ picks up the =.elc=.  =load-prefer-newer= is on, so
   an edited-but-not-recompiled source wins over its stale byte-code -- forgetting to
   rebuild is never a silent bug, only a slower start.
@@ -147,3 +150,41 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   ~require~ of a package with autoloads is usually just 0.5-1.5s of startup for nothing.
   Commands that are only referenced from a transient menu or a key still work, because
   the autoload resolves at first use.
+* Upgrading Emacs
+
+  Nothing in the config is version-pinned by accident: packages live in
+  =elpa-<major>.<minor>/= (upstream's =init-elpa.el=) and this config's byte-code in
+  =elc-<major>.<minor>/= (see *Startup performance*), so two Emacs versions can share the
+  same checkout without either one loading the other's build.
+
+  Current setup: Emacs 29.4 from =/Applications/Emacs.app= (Homebrew cask, /opt/homebrew/bin/emacs
+  symlinks to it) with 309 packages in =elpa-29.4=.  =/opt/homebrew/Cellar/emacs/30.2= exists
+  but is a terminal-only build with =native-comp=nil=, so it is not an upgrade path by
+  itself: =emacs-plus@30= (tap ~d12frosted/emacs-plus~, already added) is 30.2 with
+  libgccjit/native compilation and a GUI app, installed alongside rather than over it.
+
+  #+begin_src sh
+  brew install emacs-plus@30                        # ~/Applications/Emacs.app 29.4 stays put
+
+  # first start: init-elpa's `require-package' installs what is missing into elpa-30.2
+  EMACS=/opt/homebrew/bin/emacs-30 sh test-startup.sh
+
+  # build this config's byte-code for the new version, then measure
+  EMACS=/opt/homebrew/bin/emacs-30 scripts/compile-config.sh
+  EMACS=/opt/homebrew/bin/emacs-30 scripts/bench-startup.sh 3
+
+  # launch the new app, keep the old one as the fallback
+  open -a /opt/homebrew/opt/emacs-plus@30/Emacs.app   # or `brew link --overwrite emacs-plus@30`
+  #+end_src
+
+  Both scripts honour =EMACS=, so nothing needs editing to point them at another build;
+  =scripts/compile-config.sh= derives =elpa-<v>= and =elc-<v>= from the *running* Emacs.
+
+  Rollback is a launch, not a reinstall: the 29.4 app keeps using =elpa-29.4/= and
+  =elc-29.4/= untouched, and =emacsclient= keeps its socket under
+  =~/.emacs.d/server/= for whichever server started first.
+
+  Expect on Emacs 30: bundled Org 9.7 (instead of 9.6), eglot's per-connection event
+  buffer, =eglot-semantic-tokens-mode= (the fork's =my-eglot.el= guard already tolerates
+  both), and =clojure-ts-mode= / =just-ts-mode= becoming installable (init.el warns on
+  <30.1 and skips them today).

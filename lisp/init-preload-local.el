@@ -16,11 +16,12 @@
                                (file-name-directory (or load-file-name buffer-file-name))))
 
 ;; Byte-compiled copies of lisp/ and lisp/local/ (scripts/compile-config.sh)
-;; live in elc/, mirroring the source tree.  Prepend them so every `require'
-;; after this point picks up the .elc instead of interpreting 100+ source files.
-;; `load-prefer-newer' makes an edited-but-not-recompiled source win, so a
-;; forgotten build can never run stale byte-code.
-(let ((elc (expand-file-name "elc/" user-emacs-directory)))
+;; live in elc-<major>.<minor>/, mirroring the source tree.  Prepend them so
+;; every `require' after this point picks up the .elc instead of interpreting
+;; 100+ source files.  `load-prefer-newer' makes an edited-but-not-recompiled
+;; source win, so a forgotten build can never run stale byte-code.
+(let ((elc (expand-file-name (format "elc-%s.%s/" emacs-major-version emacs-minor-version)
+                             user-emacs-directory)))
   (when (file-directory-p elc)
     (add-to-list 'load-path elc)
     (add-to-list 'load-path (expand-file-name "local/" elc))

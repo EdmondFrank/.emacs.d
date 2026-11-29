@@ -15,7 +15,12 @@
 ;; name that never exists so `no-byte-compile' does not suppress this build.
 (setq dir-locals-file ".no-dir-locals-for-build")
 
-(defvar my/compile-output (expand-file-name "elc/" default-directory))
+;; Per-version, like `package-user-dir' (elpa-29.4 / elpa-30.2): .elc
+;; byte-code is not portable across Emacs versions, so 29.4 and 30.2 can be used
+;; side by side without either one loading the other's build.
+(defvar my/compile-output
+  (expand-file-name (format "elc-%s.%s/" emacs-major-version emacs-minor-version)
+                    default-directory))
 
 (setq byte-compile-dest-file-function
       (lambda (src)
