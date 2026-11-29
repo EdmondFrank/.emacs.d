@@ -189,15 +189,13 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   =elc-<major>.<minor>/= (see *Startup performance*), so two Emacs versions can share the
   same checkout without either one loading the other's build.
 
-  Two builds are installed: =emacs-plus@30= (tap ~d12frosted/emacs-plus~, 30.2 with
+  One build is installed: =emacs-plus@30= (tap ~d12frosted/emacs-plus~, 30.2 with
   libgccjit/native compilation) is the default -- =/opt/homebrew/bin/emacs=,
   =emacsclient= and =emacs-30.2= are its links, =/Applications/Emacs.app= is a
   symlink to its keg bundle, and its packages live in =elpa-30.2= with byte-code in
-  =elc-30.2/=.  The old Emacs 29.4 app was kept, renamed, at
-  =~/Applications/Emacs-29.4.app= as the fallback; it still uses =elpa-29.4= and
-  =elc-29.4/= (306 packages).  The plain =/opt/homebrew/Cellar/emacs/30.2= formula
-  is a terminal-only build with =native-comp=nil=, and cannot be removed because
-  the =cask= formula depends on it.
+  =elc-30.2/=.  The 29.4 app, =elpa-29.4/= and =elc-29.4/= were deleted once 30.2 had
+  run clean, and so was the terminal-only =emacs= formula (=brew uninstall cask emacs=,
+  ~600 MB together); =emacs= now resolves to the 30.2 GUI build through the keg link.
 
   =brew install emacs-plus@30= is versioned and therefore not linked by default, so
   its binaries stay under the keg: the batch binary is
@@ -210,10 +208,12 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   ln -s /opt/homebrew/opt/emacs-plus@30/Emacs.app /Applications/Emacs.app
   #+end_src
 
-  The =-overwrite= matters: the =emacs= formula (the terminal-only 30.2 that =cask=
-  needs) ships its own =emacs-30.2= in =/opt/homebrew/bin=, and emacs-plus takes
-  those names over.  Do not try to ~brew uninstall emacs~ to clear the clash;
-  =cask= requires it.
+  The =-overwrite= matters only while another formula owns those names: the
+  terminal-only =emacs= formula ships its own =emacs-30.2= in =/opt/homebrew/bin=.
+  It is gone here, so a plain ~brew link d12frosted/emacs-plus/emacs-plus@30~ is
+  enough on a fresh machine.  (=cask= was uninstalled with it; it was only a brew
+  dependency of the old formula, and =~/Code/deadgrep/Cask= is the one thing that
+  would want it back.)
 
   #+begin_src sh
   E=/opt/homebrew/opt/emacs-plus@30/bin/emacs-30.2
@@ -269,12 +269,10 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   Both scripts honour =EMACS=, so nothing needs editing to point them at another build;
   =scripts/compile-config.sh= derives =elpa-<v>= and =elc-<v>= from the *running* Emacs.
 
-  Rollback is a launch, not a reinstall: =~/Applications/Emacs-29.4.app= still uses
-  =elpa-29.4/= and =elc-29.4/= untouched, so opening it restores the previous editor
-  exactly -- but the =emacsclient= in =/opt/homebrew/bin= now speaks 30.2, so use
-  =~/Applications/Emacs-29.4.app/Contents/MacOS/emacsclient= with the fallback (the
-  socket in =~/.emacs.d/server/= belongs to whichever server started first).
-  Reinstalling 29.4 also means rebuilding =~/.emacs.d/server/=.  Nothing else is
+  There is no rollback build on disk any more: going back to 29.4 means
+  ~brew install emacs-plus@29~, moving the =Emacs.app= symlink back, and letting
+  =init-elpa= repopulate =elpa-29.4/= from scratch (the old tree is deleted), then
+  rebuilding =elc-29.4/= with =scripts/compile-config.sh=.  Nothing else is
   ABI-bound: no Emacs dynamic module is built here (=rime= draws its candidates from
   Squirrel through =sis=, so no =rime-emacs-module.so= exists to recompile).
 
