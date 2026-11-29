@@ -96,3 +96,6 @@ snails.db
 /tramp-rpc/
 /site-lisp/clutch/
 /site-lisp/tramp-rpc-head/
+# runtime caches that land in user-emacs-directory
+/projectile-frecency.eld
+erl_crash.dump

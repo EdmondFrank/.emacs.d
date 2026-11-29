@@ -20,6 +20,9 @@
 (global-unset-key (kbd "C-s"))
 (global-set-key (kbd "C-s") 'swiper-isearch)
 
+;; `deadgrep' is bound here but declared nowhere, so a fresh package directory
+;; (a new Emacs version) would leave C-f undefined.
+(require-package 'deadgrep)
 (global-set-key (kbd "C-f") 'deadgrep)
 
 (global-set-key (kbd "C-`") 'projectile-find-file)

@@ -1,18 +1,34 @@
 ;;; my-input.el --- Use smart input method -*- lexical-binding: t -*-
 ;;; Commentary:
 
+;; `rime' only guesses the directory holding `emacs-module.h' for source builds
+;; and `$emacs_dir', so a Homebrew/cask build needs it spelled out -- and the
+;; path differs between the cask app and a versioned keg.
+(defun my/rime-module-header-root ()
+  "Directory containing this Emacs's `emacs-module.h', or nil if unknown."
+  (let ((header (locate-file "emacs-module.h"
+                             (append (file-expand-wildcards "/opt/homebrew/opt/emacs-plus*/include/")
+                                     (file-expand-wildcards "/usr/local/opt/emacs*/include/")
+                                     '("/Applications/Emacs.app/Contents/Resources/include/"))
+                             nil t)))
+    (and header (file-name-directory header))))
+
 (if (eq system-type 'darwin)
     ;; macOS specific settings
     (progn
+      ;; Not installed by any `use-package' form below, so a fresh package
+      ;; directory (new Emacs version) needs it pulled in explicitly.
+      (require-package 'sis)
       (require 'sis)
       (sis-ism-lazyman-config
        "com.apple.keylayout.ABC"
        "com.apple.inputmethod.SCIM.ITABC")
       (sis-global-respect-mode)
       (sis-global-cursor-color-mode)
+      ;; Set before `rime' loads: its `defcustom' keeps an existing value.
+      (setq rime-emacs-module-header-root (my/rime-module-header-root))
       (use-package rime
         :custom
-        (rime-emacs-module-header-root "/Applications/Emacs.app/Contents/Resources/include/")
         (rime-librime-root "/opt/homebrew")
         (default-input-method "rime")
         (rime-show-candidate 'posframe)))

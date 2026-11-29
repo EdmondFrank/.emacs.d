@@ -6,6 +6,10 @@
 
 (require 'exhub)
 
+;; `exhub-fim' requires `plz' and nothing else in the config pulls it in, so a
+;; fresh package directory (a new Emacs version) would fail to load this file.
+(require-package 'plz)
+
 (exhub-start-elixir)
 (exhub-start)
 

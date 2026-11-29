@@ -157,25 +157,60 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   =elc-<major>.<minor>/= (see *Startup performance*), so two Emacs versions can share the
   same checkout without either one loading the other's build.
 
-  Current setup: Emacs 29.4 from =/Applications/Emacs.app= (Homebrew cask, /opt/homebrew/bin/emacs
-  symlinks to it) with 309 packages in =elpa-29.4=.  =/opt/homebrew/Cellar/emacs/30.2= exists
-  but is a terminal-only build with =native-comp=nil=, so it is not an upgrade path by
-  itself: =emacs-plus@30= (tap ~d12frosted/emacs-plus~, already added) is 30.2 with
-  libgccjit/native compilation and a GUI app, installed alongside rather than over it.
+  Two builds are installed side by side: Emacs 29.4 from =/Applications/Emacs.app=
+  (Homebrew cask, =/opt/homebrew/bin/emacs= symlinks to it) with 306 packages in
+  =elpa-29.4=, and =emacs-plus@30= (tap ~d12frosted/emacs-plus~) -- 30.2 with
+  libgccjit/native compilation and a GUI app -- with its own =elpa-30.2=.  The plain
+  =/opt/homebrew/Cellar/emacs/30.2= is a terminal-only build with =native-comp=nil=
+  and is not an upgrade path.
+
+  =brew install emacs-plus@30= is versioned and therefore not linked, so its binaries
+  stay under the keg: the batch binary is
+  =/opt/homebrew/opt/emacs-plus@30/bin/emacs-30.2= and the GUI app is
+  =/opt/homebrew/opt/emacs-plus@30/Emacs.app=.  There is no =emacs-30=.
 
   #+begin_src sh
-  brew install emacs-plus@30                        # ~/Applications/Emacs.app 29.4 stays put
+  brew install emacs-plus@30                        # /Applications/Emacs.app 29.4 stays put
+  E=/opt/homebrew/opt/emacs-plus@30/bin/emacs-30.2
 
   # first start: init-elpa's `require-package' installs what is missing into elpa-30.2
-  EMACS=/opt/homebrew/bin/emacs-30 sh test-startup.sh
+  # (several minutes: ~300 packages), then native-compiles in the background
+  EMACS=$E sh -e test-startup.sh
 
   # build this config's byte-code for the new version, then measure
-  EMACS=/opt/homebrew/bin/emacs-30 scripts/compile-config.sh
-  EMACS=/opt/homebrew/bin/emacs-30 scripts/bench-startup.sh 3
+  EMACS=$E scripts/compile-config.sh
+  EMACS=$E scripts/bench-startup.sh 3
 
   # launch the new app, keep the old one as the fallback
-  open -a /opt/homebrew/opt/emacs-plus@30/Emacs.app   # or `brew link --overwrite emacs-plus@30`
+  open -a /opt/homebrew/opt/emacs-plus@30/Emacs.app
   #+end_src
+
+  Note =sh -e=: upstream's =test-startup.sh= declares =-e= in its shebang, but that is
+  ignored when the file is passed to =sh=, so without it a missing =$EMACS= merely prints
+  "Startup successful" over the error.
+
+  *First start on a new version* installs ~300 packages (~30 minutes) and stops at the
+  first undeclared dependency, so it takes a few iterations.  What 30.2 turned up:
+
+  - The Tsinghua mirror serves a MELPA index refreshed ahead of the tarballs it
+    mirrors, so a first install dies with ~file-error "Not found"~ on a version the
+    index advertises.  =EMACS_OFFICIAL_ELPA=1= (see =lisp/local/my-package.el=) uses
+    the upstream archives for that run; daily starts keep the mirror.
+  - Packages installed by hand in =elpa-29.4= and declared nowhere are simply absent
+    from the new directory: =sis= (=my-input.el=), =plz= (required by =exhub-fim.el=,
+    pulled in by =my-exhub.el=), =deadgrep= (bound in =my-keybindings.el=).  All three
+    are now installed explicitly, so the next upgrade needs no such chasing.
+  - A name in no archive at all (=docker-compose-mode=, dropped by MELPA but still
+    requested by upstream's =init-docker.el=) made ~require-package~ run a full
+    ~package-refresh-contents~ on *every* start -- ~6s of network.  =my-package.el=
+    now advises ~require-package~ to report and skip an unknown name.
+  - =which-key= is bundled with Emacs 30, so upstream's ~(require-package 'which-key)~
+    resolves to the built-in copy and =elpa-30.2= has no such directory.
+  - Do not run two =test-startup.sh= at once: they share ~server/~ and undo-tree files
+    and produce spurious backtraces.
+
+  Measured with =scripts/bench-startup.sh 3=: 29.4 ~6.0s, 30.2 ~2.5s (262 packages,
+  867 features).  Most of the initial 30.2 gap was the =init-docker= refresh above.
 
   Both scripts honour =EMACS=, so nothing needs editing to point them at another build;
   =scripts/compile-config.sh= derives =elpa-<v>= and =elc-<v>= from the *running* Emacs.
@@ -187,4 +222,6 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   Expect on Emacs 30: bundled Org 9.7 (instead of 9.6), eglot's per-connection event
   buffer, =eglot-semantic-tokens-mode= (the fork's =my-eglot.el= guard already tolerates
   both), and =clojure-ts-mode= / =just-ts-mode= becoming installable (init.el warns on
-  <30.1 and skips them today).
+  <30.1 and skips them today).  On 30.2 the config starts clean with no further fork
+  changes; native compilation adds =eln-cache/= (already gitignored) beside =elc-30.2/=,
+  and the first handful of starts get faster as it fills.
