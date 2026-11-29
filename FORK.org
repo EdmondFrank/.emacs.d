@@ -151,6 +151,32 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   Commands that are only referenced from a transient menu or a key still work, because
   the autoload resolves at first use.
 
+  *What actually cost the time.*  The ~require~ tree showed two thirds of a 3.5s start
+  in libraries nothing needs until a command is invoked:
+
+  - =site-lisp/exhub/exhub-chat.el= required Magit outright and
+    =exhub-gherkin.el= required Org, and =exhub-tool= / =exhub-keys= pulled both
+    in -- 1.45s for commands reached from =C-c e=.  Both load on first use now:
+    =exhub-chat= requires Magit from the commands that build diff and review
+    buffers, =exhub-keys= autoloads ~exhub-gherkin-preview=.  (Those two files
+    live in the =site-lisp/exhub= submodule, so the change is committed there.)
+    Side effect worth knowing: =lisp/local/my-agent.el= had been relying on that
+    accidental Magit dependency to have Transient loaded -- its
+    ~transient-define-prefix~ expands to a call to ~transient-prefix~ -- so it
+    requires ~transient~ itself now.
+  - =init-recentf= turns ~recentf-mode~ on during startup, and the default
+    ~recentf-auto-cleanup= of ='mode= then stats every entry: one remote path in
+    the list is enough to load all of TRAMP.  =init-preload-local.el= sets the
+    option to =300=, so cleanup runs after five idle minutes instead.
+  - =my-tramp-rpc.el= only *installs* TRAMP and msgpack now, and registers the
+    =rpc= method from ~with-eval-after-load 'tramp=: present before the file
+    handler returns on first use, and not a moment earlier.
+  - =my-envless.el= reads the vault with ~make-process~ rather than
+    ~call-process~, so ~150ms= of spawn plus decryption overlaps the rest of the
+    module list.  The ExHub backend inherits those values, so it calls
+    ~my/envless-wait~ before spawning -- a no-op by then, but the ordering is
+    guaranteed rather than hoped for.
+
   *No native compilation of this config.*  Emacs 30 maps each loaded =.elc= back to its
   =.el= to find or build the matching =.eln=, and warns "Cannot look up .eln file for X
   because no source file was found for it" for a =.elc= with no source beside it -- which
@@ -263,8 +289,10 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
     Emacs session still owns port 9069.  Quit it (or ~kill~ the orphaned =beam.smp~)
     rather than letting both fight over the backend.
 
-  Measured with =scripts/bench-startup.sh 3=: 29.4 ~6.0s, 30.2 ~2.5s (262 packages,
-  867 features).  Most of the initial 30.2 gap was the =init-docker= refresh above.
+  Measured with =scripts/bench-startup.sh 5=: 29.4 ~6.0s, 30.2 ~1.8s best of five
+  (262 packages, 741 features), after the deferrals under *Startup performance*; the
+  first 30.2 measurement was ~3.5s.  Most of the initial 30.2 gap was the
+  =init-docker= refresh above.
 
   Both scripts honour =EMACS=, so nothing needs editing to point them at another build;
   =scripts/compile-config.sh= derives =elpa-<v>= and =elc-<v>= from the *running* Emacs.

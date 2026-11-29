@@ -64,6 +64,13 @@ lisp/ rather than beside it.  Only that exact message from the
 
 (add-hook 'delayed-warnings-hook #'my/drop-eln-lookup-warnings)
 
+;; `init-recentf' enables `recentf-mode' during startup, which by default also
+;; runs `recentf-cleanup'.  Cleanup stats every entry, and one remote (TRAMP)
+;; path in the list is enough to load all of TRAMP here -- 0.2 s of startup for
+;; nothing.  A number means "clean up after that many idle seconds", so the
+;; list still gets tidied, just not on the startup path.
+(setq recentf-auto-cleanup 300)
+
 ;; This fork completes in the minibuffer with ivy/counsel (see my-ivy.el), not
 ;; with vertico/embark/consult.  Marking the feature as provided turns
 ;; upstream init.el's `(require 'init-minibuffer)' into a no-op without

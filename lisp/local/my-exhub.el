@@ -10,6 +10,12 @@
 ;; fresh package directory (a new Emacs version) would fail to load this file.
 (require-package 'plz)
 
+;; The backend inherits `process-environment', so the vault import must have
+;; landed before the child is spawned.  `my/envless-wait' only blocks if the
+;; background read started in init-preload-local has not finished yet, which
+;; it has by now (it overlaps the rest of startup).
+(when (fboundp 'my/envless-wait)
+  (my/envless-wait))
 (exhub-start-elixir)
 (exhub-start)
 

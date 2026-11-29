@@ -3,6 +3,12 @@
 ;;; Code:
 (require 'exhub-translate)
 
+;; `transient-define-prefix' below expands to a call to `transient-prefix', so
+;; Transient has to be loaded when this file is.  That used to happen by
+;; accident because `exhub-chat' pulled in Magit during startup; Magit is now
+;; loaded on demand, so ask for it here.
+(require 'transient)
+
 (use-package agent-shell
   ;; Deferred: the package costs ~1.1s to load and the checkout ships no
   ;; autoloads, so `my/agent-shell-menu' below requires it before showing the

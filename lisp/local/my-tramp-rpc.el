@@ -17,6 +17,13 @@
   (expand-file-name "site-lisp/emacs-tramp-rpc/lisp" user-emacs-directory)
   "Directory containing the emacs-tramp-rpc git checkout.")
 
+(defun my/tramp-rpc--ensure-installed (package &optional min-version)
+  "Return non-nil when PACKAGE (at MIN-VERSION) is installed.
+Unlike `require-package' this never loads the library, so a remote-file
+package stays off the startup path."
+  (or (package-installed-p package (and min-version (version-to-list min-version)))
+      (maybe-require-package package min-version)))
+
 (cond
  ((not (file-directory-p sanityinc/emacs-tramp-rpc-dir))
   (message "init-tramp-rpc: checkout missing in %s; skipping"
@@ -27,8 +34,12 @@
   ;; TRAMP >= 2.8.1.4 provides the tramp-skeleton machinery and connection
   ;; handling tramp-rpc builds on; the GNU ELPA package installs fine on
   ;; Emacs 28+.
-  (let ((deps-ok (and (maybe-require-package 'tramp "2.8.1.4")
-                      (maybe-require-package 'msgpack))))
+  ;; Only make sure the dependencies are *installed*: requiring TRAMP here
+  ;; cost ~0.24 s at every start for a method nothing uses until a remote
+  ;; path is opened.  The `with-eval-after-load' below registers the method
+  ;; when TRAMP does load, and `msgpack' is pulled in at the same time.
+  (let ((deps-ok (and (my/tramp-rpc--ensure-installed 'tramp "2.8.1.4")
+                      (my/tramp-rpc--ensure-installed 'msgpack))))
     (if (not deps-ok)
         (message "init-tramp-rpc: could not install tramp/msgpack; skipping")
       ;; `connection-local-value' is new in Emacs 30 (tramp-rpc.el uses it
@@ -59,7 +70,8 @@ value if set, else its default value."
          ((version< tramp-version "2.8.1.4")
           (message "tramp-rpc: needs TRAMP >= 2.8.1.4, but %s is loaded; not registering rpc method"
                    tramp-version))
-         ((require 'tramp-rpc nil t)
+         ((progn (require 'msgpack nil t)
+                 (require 'tramp-rpc nil t))
           ;; Git checkouts default to the `auto' policy, which never
           ;; auto-downloads a server binary (it would prompt via
           ;; tramp-rpc-deploy-install-binary instead).  `release' restores
