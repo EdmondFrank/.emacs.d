@@ -154,11 +154,20 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   *No native compilation of this config.*  Emacs 30 maps each loaded =.elc= back to its
   =.el= to find or build the matching =.eln=, and warns "Cannot look up .eln file for X
   because no source file was found for it" for a =.elc= with no source beside it -- which
-  is every file in =elc-<v>/=.  The check lives in C, so no variable silences it, and
-  mirroring the sources into the build tree as symlinks does not work: the links are
-  newer than the =.elc= they sit next to, ~load-prefer-newer~ prefers them, and a macro
+  is every file in =elc-<v>/=.  The check lives in C (~maybe_swap_for_eln= in
+  =src/lread.c=) and queues a delayed warning instead of calling ~display-warning~, so
+  ~warning-suppress-types~ never sees it.  Do *not* try ~native-comp-warning-on-missing-source~:
+  setting it to nil does not silence anything, it makes the C code fall through to
+  ~comp-el-to-eln-rel-filename~ with the missing =.el.gz= and the load then signals
+  ~file-missing= for every file.  The filter in =init-preload-local.el= is the fix: it
+  drops only ~(native-compiler "Cannot look up .eln file for ...")= entries from
+  ~delayed-warnings-list=, hooked before ~display-delayed-warnings= on
+  ~delayed-warnings-hook= (run by =startup.el= right after ~after-init-hook~), which leaves
+  every other delayed warning intact.
+  Mirroring the sources into the build tree as symlinks does not work either: the links
+  are newer than the =.elc= they sit next to, ~load-prefer-newer~ prefers them, and a macro
   defined in one interpreted file is then applied as a function from a compiled one.
-  The config therefore stays byte-code only and =init-preload-local.el= sets
+  The config therefore stays byte-code only, and =init-preload-local.el= additionally sets
   ~native-comp-async-report-warnings-errors~ to nil (twice: ~comp-run~ declares it
   with a delayed initializer that re-applies the default when that file loads).
   =compile-config.el= redirects only files under =lisp/= into the build tree -- when

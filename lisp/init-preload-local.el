@@ -27,17 +27,42 @@
     (add-to-list 'load-path (expand-file-name "local/" elc))
     (setq load-prefer-newer t)))
 
-;; The build tree holds .elc with their sources left in lisp/, so Emacs 30's
-;; native compiler cannot map them to an .eln and reports one C-level warning per
-;; file at every start ("Cannot look up .eln file for ... because no source file
-;; was found for it").  No Lisp variable silences that check; this only stops the
-;; reports (the config stays byte-code only -- see scripts/compile-config.el for
-;; why mirroring the sources in does not work).  Note that `comp-run' declares
-;; the variable with a delayed initializer which re-applies its default when that
-;; file loads, so a bare `setq' here is not enough.
+;; The build tree holds .elc whose sources stay in lisp/, so at every start the
+;; loader cannot map them to an .eln and queues one warning per file ("Cannot
+;; look up .eln file for ... because no source file was found for it", see
+;; `maybe_swap_for_eln' in src/lread.c).  Two traps:
+;;
+;;  * `native-comp-warning-on-missing-source' nil does NOT silence it: the C
+;;    code then falls through to `comp-el-to-eln-rel-filename' with the missing
+;;    .el.gz as its argument, so loading the .elc signals `file-missing'.  Leave
+;;    that variable alone, it must stay t.
+;;  * The entries are queued rather than displayed, so `warning-suppress-types'
+;;    never sees them.  `delayed-warnings-hook' is the documented place to
+;;    intervene (startup.el runs it right after `after-init-hook'); dropping
+;;    only our entries there leaves every other delayed warning intact.
+;;
+;; The async job reports are a separate knob; `comp-run' declares it with a
+;; delayed initializer that re-applies the default when the file loads, so a
+;; bare `setq' here is not enough.
 (setq native-comp-async-report-warnings-errors nil)
 (with-eval-after-load 'comp-run
   (setq native-comp-async-report-warnings-errors nil))
+
+(defun my/drop-eln-lookup-warnings ()
+  "Remove the .eln look-up warnings from `delayed-warnings-list'.
+The loader queues one per .elc in elc-<version>/ because its source lives in
+lisp/ rather than beside it.  Only that exact message from the
+`native-compiler' type is dropped."
+  (let (kept)
+    (dolist (warning delayed-warnings-list)
+      (unless (and (eq (car-safe warning) 'native-compiler)
+                   (stringp (cadr warning))
+                   (string-prefix-p "Cannot look up .eln file for "
+                                    (cadr warning)))
+        (push warning kept)))
+    (setq delayed-warnings-list (nreverse kept))))
+
+(add-hook 'delayed-warnings-hook #'my/drop-eln-lookup-warnings)
 
 ;; This fork completes in the minibuffer with ivy/counsel (see my-ivy.el), not
 ;; with vertico/embark/consult.  Marking the feature as provided turns
