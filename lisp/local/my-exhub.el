@@ -5,6 +5,7 @@
 (add-to-list 'load-path (expand-file-name "site-lisp/exhub" user-emacs-directory))
 
 (require 'exhub)
+(require 'my-exhub-process)
 
 ;; `exhub-fim' requires `plz' and nothing else in the config pulls it in, so a
 ;; fresh package directory (a new Emacs version) would fail to load this file.
@@ -16,8 +17,12 @@
 ;; it has by now (it overlaps the rest of startup).
 (when (fboundp 'my/envless-wait)
   (my/envless-wait))
-(exhub-start-elixir)
-(exhub-start)
+;; The backend is explained in `my-exhub-process': it is detached from Emacs
+;; (`bin/exhub daemon'), so `C-x C-c' leaves it running and the next Emacs
+;; reuses it.  Startup only probes the port and connects the WebSocket from a
+;; timer, so nothing here waits for the release to boot.
+(my/exhub-ensure-running)
+(my/exhub-after-healthy #'exhub-start)
 
 ;; `exhub-chat' and `exhub-vault' between them pull in Org and ~2.5s of Lisp;
 ;; every command they define carries an autoload cookie, so defer both.

@@ -90,6 +90,12 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   | =init-terminals.el=    | ghostel replaces vterm; =C-c t= prefix spans both backends       | =my-terminals.el= |
   | =init.el= (trailing)   | kubel, yasnippet, display-time, =vc-handled-backends=, uptimes off | =my-misc.el= |
 
+  The ExHub backend is not an upstream module, and it no longer belongs to Emacs
+  either: =lisp/local/my-exhub-process.el= owns its lifecycle.  It runs detached
+  (=bin/exhub daemon=, reparented to launchd), so =C-x C-c= leaves it running
+  and the next Emacs reuses it; restart, stop and the log live in =M-x
+  my/exhub-restart=, =my/exhub-stop= and =my/exhub-open-log=.
+
 * Sync with upstream
 
   #+begin_src sh
