@@ -33,15 +33,6 @@
 
 ;;--- packages with nothing to configure ---------------------------------
 (require-package 'auto-complete)
-(require-package 'vterm)
-
-(add-hook 'vterm-mode-hook
-          (lambda ()
-            (local-set-key (kbd "<C-\\>") 'toggle-input-method)
-            (local-set-key (kbd "<C-left>") 'windmove-left)
-            (local-set-key (kbd "<C-right>") 'windmove-right)
-            (local-set-key (kbd "<C-up>") 'windmove-up)
-            (local-set-key (kbd "<C-down>") 'windmove-down)))
 
 ;;--- global defaults ----------------------------------------------------
 (setq lsp-java-jdt-download-url

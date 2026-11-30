@@ -87,7 +87,8 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   | =init-mmm.el=          | HTML tag propertizing hook (global, not buffer-local)          | =my-mmm.el= |
   | =init-utils.el=        | =after-load= compatibility alias                               | =my-utils.el= |
   | =init-ruby.el=         | eglot + rvm gemset activation                                  | =my-ruby.el= |
-  | =init.el= (trailing)   | kubel, yasnippet, vterm keys, display-time, =vc-handled-backends=, uptimes off | =my-misc.el= |
+  | =init-terminals.el=    | ghostel replaces vterm; =C-c t= prefix spans both backends       | =my-terminals.el= |
+  | =init.el= (trailing)   | kubel, yasnippet, display-time, =vc-handled-backends=, uptimes off | =my-misc.el= |
 
 * Sync with upstream
 

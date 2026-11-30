@@ -107,15 +107,16 @@ the directory containing .git (if any)."
   (define-key org-mode-map (kbd "C-x C-k") 'org-copy-link-text))
 
 (defun pandora ()
-  "Start a vterm terminal, run the pandora COMMAND, and rename the buffer to 'pandora'."
+  "Start a ghostel terminal running pandora, or switch to the running one."
   (interactive)
-  (let ((buffer (generate-new-buffer "*vterm*")))
-    (with-current-buffer buffer
-      (vterm-mode)
-      (vterm-send-string "pandora -p http://127.0.0.1:1081")
-      (vterm-send-return))
-    (switch-to-buffer buffer)
-    (rename-buffer "pandora" t)))
+  (require 'ghostel)
+  (let ((buffer (get-buffer-create "*pandora*")))
+    (unless (with-current-buffer buffer
+              (and (derived-mode-p 'ghostel-mode)
+                   (bound-and-true-p ghostel--process)
+                   (process-live-p ghostel--process)))
+      (ghostel-exec buffer "pandora" '("-p" "http://127.0.0.1:1081")))
+    (pop-to-buffer buffer)))
 
 (defun enlarge-frame-horizontally ()
   "Enlarges the Emacs frame horizontally by 5 columns."

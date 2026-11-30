@@ -54,6 +54,7 @@
 (require 'my-osx-keys)
 (require 'my-ruby)
 (require 'my-sessions)
+(require 'my-terminals)
 (require 'my-treesitter)
 (require 'my-utils)
 (require 'my-windows)
