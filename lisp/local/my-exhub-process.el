@@ -12,6 +12,9 @@
 ;;     holds no process handle and nothing must be killed on exit;
 ;;   * on startup `my/exhub-ensure-running' reuses a backend that already
 ;;     answers on the port and starts one only when nothing does;
+;;   * the release boots with `-sname exhub', so the node name admits one VM per
+;;     host and outlives the listener during shutdown: restart waits for it to
+;;     clear before launching, instead of firing a daemon that cannot register;
 ;;   * the WebSocket is connected from a timer (`my/exhub-after-healthy'), so
 ;;     startup never waits for the release to boot;
 ;;   * restart, stop and the log view live here and replace the release's
@@ -56,6 +59,21 @@
   :type 'number
   :group 'my/exhub-process)
 
+(defcustom my/exhub-node-name "exhub"
+  "Erlang node name the release registers with epmd.
+`bin/exhub daemon' boots the VM with `-sname exhub', so the name belongs to one
+VM per host: a second one started while the old VM still holds it dies with
+\"the name ... seems to be in use by another Erlang node\"."
+  :type 'string
+  :group 'my/exhub-process)
+
+(defcustom my/exhub-stop-timeout 60
+  "Seconds to wait for a stopped VM to release its node name and port.
+A graceful stop tears down every Exile-managed MCP subprocess first, so the OS
+process -- not the listener -- outlives `bin/exhub stop' by tens of seconds."
+  :type 'number
+  :group 'my/exhub-process)
+
 (defun my/exhub-binary ()
   "Absolute path of the backend release script."
   (expand-file-name "bin/exhub" my/exhub-rel-root))
@@ -80,6 +98,56 @@
     (when proc
       (delete-process proc)
       t)))
+
+(defun my/exhub-epmd-binaries ()
+  "Candidate `epmd' binaries, the one on `exec-path' first.
+GUI Emacs inherits launchd's PATH, which need not carry Erlang at all, so the
+copies shipped inside the release's erts directories are fallbacks."
+  (delete-dups
+   (delq nil
+         (cons (executable-find "epmd")
+               (cl-remove-if-not #'file-executable-p
+                                 (file-expand-wildcards
+                                  (expand-file-name "erts-*/bin/epmd" my/exhub-rel-root)))))))
+
+(defun my/exhub--epmd-names ()
+  "Output of `epmd -names', or nil when no candidate binary can be run."
+  (catch 'done
+    (dolist (epmd (my/exhub-epmd-binaries))
+      (with-temp-buffer
+        (when (ignore-errors (zerop (call-process epmd nil t nil "-names")))
+          (throw 'done (buffer-string)))))
+    nil))
+
+(defun my/exhub-node-registered-p ()
+  "Return non-nil when a node named `my/exhub-node-name' is registered with epmd.
+The name is taken from early in the VM's boot until its OS process exits, so it
+stays held through the whole shutdown -- after the listener has closed already.
+Yields nil when epmd cannot be run, leaving the caller the port probe alone."
+  (when-let* ((names (my/exhub--epmd-names)))
+    (string-match-p (format "^name %s at port " (regexp-quote my/exhub-node-name))
+                    names)))
+
+(defun my/exhub-running-p ()
+  "Return non-nil while a backend VM is alive: registered with epmd or listening."
+  (or (my/exhub-node-registered-p)
+      (my/exhub-port-open-p)))
+
+(defun my/exhub--wait-until (pred &optional timeout)
+  "Poll PRED every `my/exhub-poll-interval' for TIMEOUT seconds.
+Return PRED's last value.  `accept-process-output' keeps timers and process
+filters running while waiting, so the WebSocket does not stall meanwhile."
+  (let ((deadline (+ (float-time) (or timeout my/exhub-stop-timeout))))
+    (while (and (not (funcall pred)) (< (float-time) deadline))
+      (accept-process-output nil my/exhub-poll-interval))
+    (funcall pred)))
+
+(defun my/exhub-wait-for-shutdown (&optional timeout)
+  "Wait until no backend VM is left; non-nil when it is gone.
+Both the epmd registration and the listener must be clear: the port closes
+seconds before the node name is released, and launching into that window is
+exactly what breaks a restart."
+  (my/exhub--wait-until (lambda () (not (my/exhub-running-p))) timeout))
 
 (defun my/exhub-healthy-p (&optional timeout)
   "Return non-nil when the ExHub backend answers `GET /health' within TIMEOUT.
@@ -137,28 +205,40 @@ password; after that rotation goes through `exhub-reload-keys'."
 (defun my/exhub-launch ()
   "Start the backend detached from Emacs and return its launcher process.
 `bin/exhub daemon' execs `elixir --pipe-to', which returns immediately; the VM
-it leaves behind belongs to launchd, not to this Emacs."
-  (let ((default-directory my/exhub-rel-root)
-        (process-environment (my/exhub-process-environment)))
-    (make-process :name "exhub-daemon"
-                  :buffer (get-buffer-create " *exhub-daemon*")
-                  :command (list (my/exhub-binary) "daemon")
-                  :connection-type 'pipe
-                  :noquery t
-                  :sentinel #'my/exhub--launcher-sentinel)))
+it leaves behind belongs to launchd, not to this Emacs.
+
+Refuses to launch while a VM of the same node name is alive: the release boots
+with `-sname', so the newcomer would die without ever binding the port."
+  (if (my/exhub-node-registered-p)
+      (progn
+        (message "[ExHub] Not launching: node `%s' is still registered with epmd"
+                 my/exhub-node-name)
+        nil)
+    (let ((default-directory my/exhub-rel-root)
+          (process-environment (my/exhub-process-environment)))
+      (make-process :name "exhub-daemon"
+                    :buffer (get-buffer-create " *exhub-daemon*")
+                    :command (list (my/exhub-binary) "daemon")
+                    :connection-type 'pipe
+                    :noquery t
+                    :sentinel #'my/exhub--launcher-sentinel))))
 
 (defun my/exhub-ensure-running ()
-  "Start the ExHub backend unless one is already listening.
+  "Start the ExHub backend unless one is already running.
 
 Returns `:reused' when a backend answers on the port, `:started' after
-launching one, and `:busy' when the port is held by something that is not an
-answering ExHub (a release still booting, or a foreign process) -- no second
-backend is started then, since it could not bind the port anyway."
+launching one, and `:busy' when a VM is alive but not answering as ExHub (still
+booting, still shutting down, or a foreign process on the port) -- no second
+backend is started then, since it could not bind the port or the node name."
   (cond
    ((my/exhub-healthy-p)
     (message "[ExHub] Reusing the backend already running on %s:%d"
              my/exhub-host my/exhub-port)
     :reused)
+   ((my/exhub-node-registered-p)
+    (message "[ExHub] Node `%s' is registered but not answering yet; not starting a second VM"
+             my/exhub-node-name)
+    :busy)
    ((my/exhub-port-open-p)
     (message "[ExHub] %s:%d is taken but not answering as ExHub; not starting a second backend"
              my/exhub-host my/exhub-port)
@@ -210,16 +290,19 @@ that never answers leaves a warning pointing at the log instead."
         (auto-revert-tail-mode 1)))))
 
 (defun my/exhub-stop (&optional no-confirm)
-  "Stop the running ExHub backend.
+  "Stop the running ExHub backend and wait until it has really exited.
 
 All local LLM traffic is proxied through ExHub, so stopping it drops in-flight
 requests and asks for confirmation unless NO-CONFIRM is non-nil.  The VM is
-stopped through its own release script; the port is then polled, and nothing is
-killed behind the release's back."
+stopped through its own release script and nothing is killed behind its back.
+
+Returns non-nil once no VM is left.  Nil means it is still alive: `System.stop/0'
+is asynchronous, the listener closes early and the node name is held until the
+OS process exits, so the caller must not start a new backend yet."
   (interactive)
   (cond
-   ((not (my/exhub-port-open-p))
-    (message "[ExHub] No backend is listening on %s:%d" my/exhub-host my/exhub-port)
+   ((not (my/exhub-running-p))
+    (message "[ExHub] No backend is running on %s:%d" my/exhub-host my/exhub-port)
     nil)
    ((and (not no-confirm)
          (not (yes-or-no-p "Stop the ExHub backend? In-flight LLM requests will drop. ")))
@@ -237,36 +320,46 @@ killed behind the release's back."
             (accept-process-output proc 0.2))
           (when (process-live-p proc)
             (delete-process proc)))))
-    ;; `System.stop/0' returns before the listener closes; wait for the port.
-    (let ((deadline (+ (float-time) 10)))
-      (while (and (my/exhub-port-open-p) (< (float-time) deadline))
-        (sleep-for 0.2)))
-    (if (my/exhub-port-open-p)
+    ;; `System.stop/0' only schedules the shutdown; the listener closes long before
+    ;; the OS process gives up the node name.
+    (message "[ExHub] Waiting up to %ss for node `%s' to exit ..."
+             my/exhub-stop-timeout my/exhub-node-name)
+    (if (my/exhub-wait-for-shutdown)
         (progn
-          (message "[ExHub] Still listening on %s:%d (pid %s); not killing it"
-                   my/exhub-host my/exhub-port (or (my/exhub-pid) "?"))
-          nil)
-      (message "[ExHub] Backend stopped")
-      t))))
+          (message "[ExHub] Backend stopped")
+          t)
+      (message "[ExHub] Backend still running (pid %s, node `%s' registered); not killing it"
+               (or (my/exhub-pid) "?") my/exhub-node-name)
+      nil))))
 
 (defun my/exhub-restart (&optional no-confirm)
   "Restart the backend and reconnect the WebSocket once it answers.
-In-flight LLM requests drop; NO-CONFIRM skips the question."
+In-flight LLM requests drop; NO-CONFIRM skips the question.
+
+The new daemon is launched only after the old VM has released the node name:
+`-sname exhub' admits a single owner, so starting into the shutdown window leaves
+\"the name ... seems to be in use by another Erlang node\" and no backend at all."
   (interactive)
   (when (or no-confirm
             (yes-or-no-p "Restart the ExHub backend? In-flight LLM requests will drop. "))
-    (my/exhub-stop t)
-    (my/exhub-ensure-running)
-    (my/exhub-after-healthy #'my/exhub--reconnect)
-    t))
+    (if (and (my/exhub-running-p)
+             (not (my/exhub-stop t)))
+        (progn
+          (message "[ExHub] Old VM still holds node `%s'; not starting a second one. Retry once it is gone."
+                   my/exhub-node-name)
+          nil)
+      (my/exhub-ensure-running)
+      (my/exhub-after-healthy #'my/exhub--reconnect)
+      t)))
 
 (defun my/exhub-status ()
-  "Report whether the backend answers, its OS pid and the WebSocket state."
+  "Report whether the backend answers, its node name and OS pid, and the WebSocket."
   (interactive)
-  (message "[ExHub] listening=%s pid=%s websocket=%s log=%s"
+  (message "[ExHub] listening=%s node=%s pid=%s websocket=%s log=%s"
            (if (my/exhub-healthy-p)
                (format "%s:%d" my/exhub-host my/exhub-port)
              "no")
+           (if (my/exhub-node-registered-p) "registered" "free")
            (or (my/exhub-pid) "?")
            (if (and (fboundp 'exhub-open-connection) (exhub-open-connection))
                "open"
@@ -301,14 +394,21 @@ In-flight LLM requests drop; NO-CONFIRM skips the question."
 (defun my/exhub--hard-restart-revive (&rest _)
   "Start the daemon again after `exhub-graceful-restart-hard' stopped the VM.
 The release's own revive branch waits for `exhub--elixir-process', which stays
-nil now that the backend is detached, so it would reconnect nothing."
+nil now that the backend is detached, so it would reconnect nothing.
+
+`:init.stop/0' is asynchronous, so wait for the node name and port to clear
+before launching -- a daemon started into that window cannot register."
   (let ((delay (+ (/ (float (or (bound-and-true-p exhub-graceful-restart-delay) 0))
                      1000.0)
                   8)))
     (run-with-timer delay nil
                     (lambda ()
-                      (my/exhub-ensure-running)
-                      (my/exhub-after-healthy #'my/exhub--reconnect)))))
+                      (if (my/exhub-wait-for-shutdown)
+                          (progn
+                            (my/exhub-ensure-running)
+                            (my/exhub-after-healthy #'my/exhub--reconnect))
+                        (message "[ExHub] Old VM still holds node `%s'; not starting a second backend"
+                                 my/exhub-node-name))))))
 
 (advice-add 'exhub-start-elixir :override #'my/exhub--start-elixir)
 (advice-add 'exhub-restart-elixir :override #'my/exhub--restart-elixir)

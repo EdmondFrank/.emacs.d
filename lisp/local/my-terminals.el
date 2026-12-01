@@ -18,6 +18,13 @@
     map)
   "Prefix map for terminal commands, bound to `C-c t'.")
 
+;; A keymap held in a variable is not a keymap as far as `key-binding' is
+;; concerned: the symbol needs the map in its function cell too, otherwise
+;; `C-c t' resolves to the symbol itself, which fails as a command with
+;; "Wrong type argument: commandp".  Upstream does the same for
+;; `sanityinc/eat-map'.
+(fset 'my/terminal-map my/terminal-map)
+
 (when (maybe-require-package 'ghostel)
   (setq ghostel-buffer-name-function #'ghostel-buffer-name-by-directory)
 
