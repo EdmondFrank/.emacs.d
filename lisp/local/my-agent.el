@@ -14,11 +14,16 @@
   ;; autoloads, so `my/agent-shell-menu' below requires it before showing the
   ;; transient menu.  Nothing else in the config loads agent-shell at startup.
   :defer t
-  :load-path (lambda () (expand-file-name "site-lisp/agent-shell" user-emacs-directory))
+  ;; agent-shell's own `require's reach `acp' and `shell-maker', which are
+  ;; gitignored checkouts at the top of `user-emacs-directory' rather than
+  ;; under `site-lisp', so they need an explicit entry here.  Installing them
+  ;; from ELPA would shadow those checkouts, hence no `require-package'.
+  :load-path (lambda ()
+                (list (expand-file-name "site-lisp/agent-shell" user-emacs-directory)
+                      (expand-file-name "acp" user-emacs-directory)
+                      (expand-file-name "shell-maker" user-emacs-directory)))
   :config
   (require 'transient)
-  (require-package 'acp)
-  (require-package 'shell-maker)
   (setq agent-shell-show-config-icons nil) ; no icons in agent/menu prompts
   (setq agent-shell-header-style 'text) ; text-only header (skip SVG icon path)
   (setq agent-shell-show-usage-at-turn-end t)
