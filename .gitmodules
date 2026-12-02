@@ -40,9 +40,6 @@
 [submodule "site-lisp/agent-shell"]
 	path = site-lisp/agent-shell
 	url = https://github.com/xenodium/agent-shell
-[submodule "site-lisp/appine"]
-	path = site-lisp/appine
-	url = https://github.com/chaoswork/appine
 [submodule "site-lisp/emacs-tramp-rpc"]
 	path = site-lisp/emacs-tramp-rpc
 	url = https://github.com/ArthurHeymans/emacs-tramp-rpc

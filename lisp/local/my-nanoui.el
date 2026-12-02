@@ -1,4 +1,4 @@
-;;; my-nanoui.el --- Try nanoui-emacs beside Appine -*- lexical-binding: t -*-
+;;; my-nanoui.el --- the native views: a pane, its page, its files -*- lexical-binding: t -*-
 ;;; Commentary:
 
 ;; nanoui-emacs is developed in ~/Code/nanoui-emacs and linked into
@@ -7,11 +7,22 @@
 ;; elisp lives one level down in lisp/ -- so this file adds that one directory
 ;; and nothing else.
 ;;
-;; Only elisp loads: the dynamic module is untouched until the first pane is
-;; opened, so this costs no more at startup than the files themselves.
+;; Appine is retired: its checkout is out of site-lisp, nothing requires it,
+;; and no `appine-*' name and no compatibility shim is loaded. What it did this
+;; file does directly -- a web page, a pdf, a document QuickLook draws, each a
+;; pane in a buffer of its own:
 ;;
-;; Keys sit under `C-c n' rather than Appine's `C-x a', so both can be used
-;; side by side; nothing here touches Appine's names or its find-file advice.
+;;   C-x a u   a URL in a pane        C-x a o   a file, by what claims it
+;;   C-x a a   the web home
+;;
+;; `C-x a' because that is where the fingers already are, now bound to
+;; nanoui's own commands. `C-c n' is the toolkit's door: the page's console,
+;; `nanoui-page-eval', `nanoui-debug', and the cheatsheet of the keys a page
+;; takes. The RSS reader is a key away too, once there is a feed file to read:
+;; `(setq nanoui-rss-path "~/GTD/elfeed.org")' and `C-x a r'.
+;;
+;; Only elisp loads at startup: the dynamic module is untouched until the first
+;; pane is opened, so this costs no more than the files themselves.
 
 ;;; Code:
 
@@ -23,17 +34,38 @@
 
 (add-to-list 'load-path (expand-file-name "lisp/" my-nanoui-directory))
 
-(require 'nanoui-backend-web)           ; `nanoui-open-url' and the page's keys
+;; The front door: a page, the page's keyboard, files by type, the tools.
+(require 'nanoui-backend-web)           ; `nanoui-open-url', and the page's keys
 (require 'nanoui-surfing)               ; the page's keyboard; `C-c n k' shows it
 (require 'nanoui-file)                  ; `nanoui-open-file', via `nanoui-file-types'
+(require 'nanoui-backend-pdf)           ; a pdf, by its page -- and its row in the table
+(require 'nanoui-backend-preview)       ; a .docx, an .epub, a video: QuickLook's, docked
+(require 'nanoui-org)                   ; `C-c C-o' on a URL, once the switch below
 (require 'nanoui-debug)                 ; the page's console, `nanoui-page-eval', the report
 
-(global-set-key (kbd "C-c n u") 'nanoui-open-url)
-(global-set-key (kbd "C-c n o") 'nanoui-open-file)
+(global-set-key (kbd "C-x a u") 'nanoui-open-url)
+(global-set-key (kbd "C-x a o") 'nanoui-open-file)
+(global-set-key (kbd "C-x a a") 'nanoui-web-home)
+
 (global-set-key (kbd "C-c n c") 'nanoui-console)
 (global-set-key (kbd "C-c n e") 'nanoui-page-eval)
 (global-set-key (kbd "C-c n d") 'nanoui-debug)
 (global-set-key (kbd "C-c n k") 'nanoui-surfing-cheatsheet) ; the keys a page takes
+
+;; An org link to the web, or to a file a backend claims, follows into a pane.
+(setq nanoui-use-for-org-links t)
+
+;; A pdf, a .docx, whatever `nanoui-file-types' claims, opens in a pane even
+;; when `find-file' is what asked for it.
+(defun my-nanoui-open-pdf-advice (orig-fn file &rest args)
+  "Open PDF files in a pane instead of the default Emacs viewer."
+  (if (and (stringp file)
+           (string-match-p "\\.pdf\\'" file)
+           (called-interactively-p 'interactive))
+      (nanoui-open-file file)
+    (apply orig-fn file args)))
+
+(advice-add #'find-file :around #'my-nanoui-open-pdf-advice)
 
 ;; Surfingkeys on a pane's page. `nanoui-surfing-mode' comes on with every web
 ;; buffer, and the page takes these keys while the pointer is over it -- or
@@ -46,7 +78,7 @@
 ;;   0 $       the left, the right edge  y  Y   yank the selection, the URL
 ;;   H L       back, forward             o  O   open a URL here, elsewhere
 ;;   p P       open the clipboard's URL  gu     the parent URL
-;;   e         the field, in Emacs        r         reload
+;;   e         the field, in Emacs        r      reload
 ;;   Esc       give the keyboard back to Emacs (C-g does too)
 ;;
 ;; Two rules make it safe to leave on: a field keeps its own typing, so a form
@@ -63,14 +95,6 @@
 ;; -- and your function is called with whatever detail the page sent: a URL,
 ;; the text it selected. That is how `F' reaches `nanoui-open-url' with the
 ;; link's own address. `docs/surfing.md' in the project is the reference.
-
-;; Deliberately not loaded here:
-;;
-;;   (require 'nanoui-org)     ; `C-c C-o' on a URL opens a pane, once
-;;                             ; `nanoui-use-for-org-links' is on (default: off)
-;;   (require 'nanoui-compat)  ; the appine-* names, for a configuration written
-;;                             ; for Appine; provides `appine' itself, so it
-;;                             ; replaces site-lisp/appine's when it loads
 
 ;;; Fixing a field's grammar before it is sent
 ;;
@@ -93,6 +117,9 @@
 ;; insertion carries the signal, through the advice below. It is an advice
 ;; rather than a timer watching the buffer because it says exactly what it
 ;; means: the answer this field was waiting for has landed.
+
+(declare-function exhub-translate-query-translation-with-action "exhub-translate"
+                  (word style lang action))
 
 (defvar-local my-nanoui-field--fix-answer nil
   "What to do once the fix-grammar answer lands in this buffer, or nil.")

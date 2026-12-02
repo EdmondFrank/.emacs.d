@@ -74,7 +74,6 @@
 (require 'my-exhub)
 (require 'my-exhub-lsp)
 (require 'my-agent)
-(require 'my-appine)
 (require 'my-nanoui)
 
 ;;; Last: knobs that must win over everything loaded above
