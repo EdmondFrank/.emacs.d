@@ -124,6 +124,22 @@
                 sym)))
           (delete-dups (append names nil))))
 
+(defun exhub-models--name (entry)
+  "Return the model symbol named by ENTRY, a symbol or a (SYMBOL . PLIST)."
+  (if (consp entry) (car entry) entry))
+
+(defun exhub-models--find (name models)
+  "Return the entry in MODELS whose name matches NAME, a string or a symbol.
+ExHub's `/llms' names its default \"openai/NAME\", so that prefix is
+dropped before the comparison."
+  (when name
+    (let* ((str (if (symbolp name) (symbol-name name) name))
+           (sym (intern (if (string-prefix-p "openai/" str)
+                            (substring str (length "openai/"))
+                          str))))
+      (seq-find (lambda (entry) (eq (exhub-models--name entry) sym))
+                models))))
+
 (defun exhub-refresh-models (&optional callback)
   "Fetch the model catalog from ExHub and update the gptel backend.
 The request is asynchronous; CALLBACK runs after a successful update."
@@ -141,14 +157,27 @@ The request is asynchronous; CALLBACK runs after a successful update."
                   (goto-char (point-min))
                   (when (re-search-forward "\r?\n\r?\n" nil t)
                     (let* ((body (buffer-substring-no-properties (point) (point-max)))
-                           (json (let ((json-object-type 'alist)
-                                       (json-key-type 'symbol))
-                                   (json-read-from-string body)))
+                           (json (condition-case nil
+                                     (let ((json-object-type 'alist)
+                                           (json-key-type 'symbol))
+                                       (json-read-from-string body))
+                                   (error nil)))
                            (models (exhub-models--with-capabilities
                                     (alist-get 'models json))))
                       (when models
                         (setf (gptel-backend-models gptel-backend)
                               (gptel--process-models models))
+                        ;; `/llms' is authoritative: if the configured model
+                        ;; has dropped out of it, adopt the catalog's default,
+                        ;; or its first entry when that default is a variant
+                        ;; ExHub does not list, rather than leave
+                        ;; `gptel-model' dangling.
+                        (unless (exhub-models--find gptel-model models)
+                          (setq gptel-model
+                                (exhub-models--name
+                                 (or (exhub-models--find (alist-get 'default json)
+                                                         models)
+                                     (car models)))))
                         (setq ok t)
                         (when callback (funcall callback))))))
                 (when (buffer-live-p (current-buffer))
@@ -158,6 +187,14 @@ The request is asynchronous; CALLBACK runs after a successful update."
                   (run-with-timer 8 nil (lambda () (fetch))))))
             nil t)))
       (fetch))))
+
+;; `use-package-always-defer' defers on generated autoloads, and a site-lisp
+;; checkout has none: without this stub `C-c z' would call a void function.
+;; `gptel-menu' lives in gptel-transient (its own autoload cookie names that
+;; file), which `require's gptel, so the :config below still runs on first use.
+(autoload 'gptel-menu "gptel-transient" nil t)
+
+(maybe-require-package 'templatel)
 
 (use-package gptel
   :load-path (lambda () (expand-file-name "site-lisp/gptel" user-emacs-directory))
@@ -175,11 +212,15 @@ The request is asynchronous; CALLBACK runs after a successful update."
                    ;; replaces it with the catalog served by ExHub (GET /llms).
                    :models (exhub-models--with-capabilities exhub-model-fallback)))
   ;; ExHub may still be booting when gptel loads; sync the catalog once it is up.
-  (run-with-timer 5 nil #'exhub-refresh-models))
+  (run-with-timer 5 nil #'exhub-refresh-models)
+  ;; `gptel-prompts' turns `~/.emacs.d/prompts' into directives; reload on
+  ;; every gptel load and watch the directory for edits.
+  (require 'gptel-prompts)
+  (gptel-prompts-update)
+  (gptel-prompts-add-update-watchers))
 
 (use-package mcp
   :load-path (lambda () (expand-file-name "site-lisp/mcp.el" user-emacs-directory))
-  :after gptel
   ;; ExHub's MCP Hub is one unified gateway (streamable HTTP) fronting every
   ;; upstream server (desktop, github, gitee, browser-use, brain, agent, ...).
   ;; It exposes two meta-tools rather than one endpoint per server:
@@ -187,30 +228,25 @@ The request is asynchronous; CALLBACK runs after a successful update."
   ;;   call_tools     : invoke a tool as "{server}__{tool}"
   ;; Upstreams are managed via /mcp-hub/servers, so this list stays static.
   ;; Port 9069 = ExHub HTTP endpoint (same host as the gptel backend above).
-  :custom (mcp-hub-servers
-           `(("mcphub" . (:url "http://127.0.0.1:9069/mcp-hub/mcp"
-                                :timeout 120))))
-  :config (require 'mcp-hub)
-  :hook (after-init . mcp-hub-start-all-server))
+  ;;
+  ;; `:init' runs at startup even though mcp itself is deferred (a `:custom'
+  ;; here would land inside `eval-after-load', i.e. never); mcp-hub is only
+  ;; started on demand by `gptel-mcp-connect' in gptel's tools menu, which
+  ;; requires it itself, so nothing needs an MCP connection at startup.
+  :init (setq mcp-hub-servers
+              '(("mcphub" . (:url "http://127.0.0.1:9069/mcp-hub/mcp"
+                                  :timeout 120)))))
 
 (use-package gptel-agent
   :load-path (lambda () (expand-file-name "site-lisp/gptel-agent" user-emacs-directory))
-  :after gptel
+  ;; `C-c x' is `macrostep-expand' in `emacs-lisp-mode-map', so the agent takes
+  ;; the shifted key.  `:bind' also publishes the autoload that makes this
+  ;; deferred package reachable at all.
+  :bind ("C-c Z" . gptel-agent)
   :config (gptel-agent-update))
 
-(maybe-require-package 'templatel)
-(use-package gptel-prompts
-  :load-path (lambda () (expand-file-name "site-lisp/gptel-prompts" user-emacs-directory))
-  :after gptel
-  :demand t
-  :config
-  (gptel-prompts-update)
-  ;; Ensure prompts are updated if prompt files change
-  (gptel-prompts-add-update-watchers))
-
 (global-set-key (kbd "C-c g d") 'exhub-gitee-dashboard)
-(global-set-key (kbd "C-c z") 'gptel-menu)
-(global-set-key (kbd "C-c x") 'gptel-agent)
+(global-set-key (kbd "C-c z") #'gptel-menu)
 
 (use-package exhub-probe
   ;; Local file in site-lisp/exhub (already on `load-path' above), not an
