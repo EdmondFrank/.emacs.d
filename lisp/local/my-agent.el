@@ -103,6 +103,155 @@ prompt guard only applies here and keeps the global defaults."
   (agent-shell--clean-up)
   (kill-buffer (current-buffer)))
 
+;;; Managing several shells in the same project
+;;
+;; `agent-shell-buffers' is ordered by recent use and
+;; `agent-shell-project-buffers' keeps that order while narrowing to the
+;; current project.  Cycling follows it, so `]' returns to the shell used
+;; before the current one.
+
+(defun my/agent-shell--show-shell (shell-buffer)
+  "Show SHELL-BUFFER, preferring its viewport when configured."
+  (switch-to-buffer
+   (or (and agent-shell-prefer-viewport-interaction
+            (agent-shell-viewport--buffer
+             :shell-buffer shell-buffer
+             :existing-only t))
+       shell-buffer)))
+
+(defun my/agent-shell--read-project-shell (prompt)
+  "Read one of this project's shells with PROMPT.
+Signal a `user-error' when the project has none, instead of letting the
+picker fall back to shells from other projects."
+  (let ((buffers (agent-shell-project-buffers)))
+    (unless buffers
+      (user-error "No agent shells in this project"))
+    (agent-shell--read-shell-buffer :prompt prompt :buffers buffers)))
+
+;;;###autoload
+(defun my/agent-shell-switch (&optional project-only)
+  "Switch to another agent shell.
+With prefix argument, offer only shells from the current project."
+  (interactive "P")
+  (require 'agent-shell)
+  (if project-only
+      (my/agent-shell--show-shell
+       (my/agent-shell--read-project-shell "Switch to project shell: "))
+    (agent-shell-switch-buffer)))
+
+;;;###autoload
+(defun my/agent-shell-switch-project ()
+  "Switch to another agent shell in the current project."
+  (interactive)
+  (my/agent-shell-switch t))
+
+(defun my/agent-shell--cycle (step &optional all)
+  "Show the shell STEP places away in `agent-shell-buffers' order.
+STEP is 1 for the next shell and -1 for the previous.  Unless ALL is
+non-nil, cycle this project's shells instead."
+  (let* ((shells (or (and (not all) (agent-shell-project-buffers))
+                     (agent-shell-buffers)))
+         (count (length shells))
+         (index (seq-position shells (agent-shell--current-shell))))
+    (unless (> count 0)
+      (user-error "No agent shells"))
+    (my/agent-shell--show-shell
+     (nth (if index
+              (mod (+ index step) count)
+            (if (> step 0) 0 (1- count)))
+          shells))))
+
+;;;###autoload
+(defun my/agent-shell-next-shell (&optional all)
+  "Switch to the next agent shell.
+With prefix argument, cycle shells from every project."
+  (interactive "P")
+  (require 'agent-shell)
+  (my/agent-shell--cycle 1 all))
+
+;;;###autoload
+(defun my/agent-shell-previous-shell (&optional all)
+  "Switch to the previous agent shell.
+With prefix argument, cycle shells from every project."
+  (interactive "P")
+  (require 'agent-shell)
+  (my/agent-shell--cycle -1 all))
+
+;; Shells die through `kill-buffer-hook' (`agent-shell--clean-up'), which
+;; also kills their viewport, so plain `kill-buffer' is enough here.
+
+;;;###autoload
+(defun my/agent-shell-kill-others (&optional all)
+  "Kill every agent shell except the current one.
+With prefix argument, consider shells from every project.  When called
+from a buffer that is not a shell, this kills all of the project's
+shells."
+  (interactive "P")
+  (require 'agent-shell)
+  (let* ((shells (or (and (not all) (agent-shell-project-buffers))
+                     (agent-shell-buffers)))
+         (current (agent-shell--current-shell))
+         (victims (seq-remove (lambda (buffer) (eq buffer current)) shells)))
+    (unless victims
+      (user-error "No other agent shells"))
+    (when (yes-or-no-p (format "Kill %d other agent shell%s? "
+                               (length victims)
+                               (if (= 1 (length victims)) "" "s")))
+      (dolist (buffer victims)
+        (when (buffer-live-p buffer)
+          (kill-buffer buffer)))
+      (message "Killed %d agent shell%s"
+               (length victims)
+               (if (= 1 (length victims)) "" "s")))))
+
+;;;###autoload
+(defun my/agent-shell-kill-all ()
+  "Kill every agent shell.
+The current shell goes last, so the others are killed from a live buffer."
+  (interactive)
+  (require 'agent-shell)
+  (let* ((shells (agent-shell-buffers))
+         (current (agent-shell--current-shell)))
+    (unless shells
+      (user-error "No agent shells"))
+    (when (yes-or-no-p (format "Kill all %d agent shell%s? "
+                               (length shells)
+                               (if (= 1 (length shells)) "" "s")))
+      (dolist (buffer (append (seq-remove (lambda (b) (eq b current)) shells)
+                              (seq-filter (lambda (b) (eq b current)) shells)))
+        (when (buffer-live-p buffer)
+          (kill-buffer buffer)))
+      (message "Killed %d agent shell%s"
+               (length shells)
+               (if (= 1 (length shells)) "" "s")))))
+
+;;;###autoload
+(defun my/agent-shell-rename ()
+  "Rename the current agent shell, and its viewport when one exists.
+The name is per-buffer: a shell restarted with `agent-shell-restart' gets
+its generated name back."
+  (interactive)
+  (require 'agent-shell)
+  (let* ((shell-buffer (or (agent-shell--current-shell)
+                           (user-error "Not in an agent shell")))
+         ;; Resolve the viewport before renaming: it is found by the shell
+         ;; buffer's name, so the lookup only works while the old name is
+         ;; still in place.
+         (viewport-buffer (agent-shell-viewport--buffer
+                           :shell-buffer shell-buffer
+                           :existing-only t))
+         (new-name (string-trim
+                    (read-string "Rename shell to: " (buffer-name shell-buffer)))))
+    (when (string-empty-p new-name)
+      (user-error "Empty shell name"))
+    (with-current-buffer shell-buffer
+      (rename-buffer new-name t))
+    (when (buffer-live-p viewport-buffer)
+      (with-current-buffer viewport-buffer
+        (rename-buffer (concat (buffer-name shell-buffer)
+                               agent-shell-viewport--suffix)
+                       t)))))
+
 ;;;###autoload
 (defun projectile-insert-relative-path ()
   "Find a file using projectile and insert its relative path at point.
@@ -180,6 +329,15 @@ the exhub-translate fix-grammar action."
     ("c" "Cycle Mode" agent-shell-cycle-session-mode)
     ("p" "Switch Agent Profile" agent-shell-aiderdesk-set-agent-profile)
     ("a" "Autonomy Mode" agent-shell-aiderdesk-set-autonomy-mode)]
+   ["Shells"
+    ("n" "New Shell (this project)" agent-shell-new-shell)
+    ("b" "Switch to Shell" my/agent-shell-switch)
+    ("B" "Switch to Shell (project)" my/agent-shell-switch-project)
+    ("]" "Next Shell (project)" my/agent-shell-next-shell)
+    ("[" "Previous Shell (project)" my/agent-shell-previous-shell)
+    ("x" "Kill Other Shells (project)" my/agent-shell-kill-others)
+    ("X" "Kill All Shells" my/agent-shell-kill-all)
+    ("N" "Rename Shell" my/agent-shell-rename)]
    ["Send Content"
     ("f" "Send File (C-u: choose)" agent-shell-send-file)
     ("r" "Send Region" agent-shell-send-region)]
@@ -187,7 +345,7 @@ the exhub-translate fix-grammar action."
     ("h" "Input History (M-<up>/<down> cycles)" agent-shell-aiderdesk-input-history)]
    ["Exhub"
     ("i" "Fix Grammar" agent-shell-fix-grammar)
-    ("p" "Translate Region to Chinese (Posframe)" agent-shell-posframe-translate-region-zh)]
+    ("z" "Translate Region to Chinese (Posframe)" agent-shell-posframe-translate-region-zh)]
    [
     "Context Manage"
     ("!" "Shell command" agent-shell-insert-shell-command-output)
