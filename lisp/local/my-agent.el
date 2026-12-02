@@ -54,6 +54,46 @@
   (define-key agent-shell-mode-map (kbd "C-c C-r") #'agent-shell-reload)
   )
 
+;;; Attention tracking (site-lisp/agent-shell-attention)
+;;
+;; A mode-line tally of shells that are waiting for me: `AS:n' pending, or
+;; `AS:n/m' pending/active.  The package advises `agent-shell--send-command'
+;; and subscribes to the public events (`permission-request',
+;; `permission-response', `turn-complete'), so it must load *after*
+;; agent-shell; the `with-eval-after-load' keeps both deferred.
+;;
+;; Written out rather than as `use-package ... :after agent-shell': with
+;; `:after' use-package only registers an autoload for `:bind' and nests the
+;; `:config' in another `eval-after-load', so nothing would ever require the
+;; package and `agent-shell-attention-mode' would stay off until the first
+;; `C-c A'.
+;;
+;; `C-c A' is free here: `C-c a' is `org-agenda' and `C-z' (the upstream
+;; suggestion) is `undo' in this config, so it cannot be a prefix key.
+
+(add-to-list 'load-path (expand-file-name "site-lisp/agent-shell-attention"
+                                          user-emacs-directory))
+(autoload 'agent-shell-attention-jump "agent-shell-attention"
+  "Jump to an agent-shell buffer awaiting your response." t)
+(keymap-global-set "C-c A" #'agent-shell-attention-jump)
+
+(with-eval-after-load 'agent-shell
+  (require 'agent-shell-attention)
+  ;; Show busy shells too, not just pending ones.
+  (setq agent-shell-attention-render-function
+        #'agent-shell-attention-render-active)
+  ;; Native macOS notifications through `alert' (already installed): its
+  ;; `osx-notifier' style shells out to `osascript -e "display
+  ;; notification ..."'.  `agent-shell-attention-notify-default' is not an
+  ;; option here -- it needs `notifications-notify', whose D-Bus backend
+  ;; this emacs-plus build was compiled without (`--without-dbus'), and
+  ;; macOS has no org.freedesktop.Notifications daemon anyway.
+  (setq agent-shell-attention-notify-function
+        (lambda (_buffer title body)
+          (require 'alert)
+          (alert body :title title :style 'osx-notifier)))
+  (agent-shell-attention-mode 1))
+
 ;;; Auto code suggestions in the agent-shell prompt (exhub-fim)
 ;;
 ;; `init-agent.el' is loaded before `init-exhub.el', which is what requires
@@ -338,6 +378,10 @@ the exhub-translate fix-grammar action."
     ("x" "Kill Other Shells (project)" my/agent-shell-kill-others)
     ("X" "Kill All Shells" my/agent-shell-kill-all)
     ("N" "Rename Shell" my/agent-shell-rename)]
+   ["Attention"
+    ("j" "Jump to Shell Awaiting Reply" agent-shell-attention-jump)
+    ("J" "Jump to Idle Shell" agent-shell-attention-jump-idle)
+    ("d" "Shell Dashboard" agent-shell-attention-dashboard)]
    ["Send Content"
     ("f" "Send File (C-u: choose)" agent-shell-send-file)
     ("r" "Send Region" agent-shell-send-region)]

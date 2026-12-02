@@ -49,3 +49,6 @@
 [submodule "site-lisp/shell-maker"]
 	path = site-lisp/shell-maker
 	url = https://github.com/xenodium/shell-maker
+[submodule "site-lisp/agent-shell-attention"]
+	path = site-lisp/agent-shell-attention
+	url = https://github.com/ultronozm/agent-shell-attention.el
