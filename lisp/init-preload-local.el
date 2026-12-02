@@ -15,6 +15,10 @@
              (expand-file-name "local"
                                (file-name-directory (or load-file-name buffer-file-name))))
 
+;; init-site-lisp added the project libraries before package.el ran, so the
+;; package dirs ended up in front of them; put the ones startup reads first.
+(require 'my-site-lisp)
+
 ;; Byte-compiled copies of lisp/ and lisp/local/ (scripts/compile-config.sh)
 ;; live in elc-<major>.<minor>/, mirroring the source tree.  Prepend them so
 ;; every `require' after this point picks up the .elc instead of interpreting
