@@ -87,8 +87,27 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   | =init-mmm.el=          | HTML tag propertizing hook (global, not buffer-local)          | =my-mmm.el= |
   | =init-utils.el=        | =after-load= compatibility alias                               | =my-utils.el= |
   | =init-ruby.el=         | eglot + rvm gemset activation                                  | =my-ruby.el= |
-  | =init-terminals.el=    | ghostel replaces vterm; =C-c t= prefix spans both backends       | =my-terminals.el= |
+  | =init-terminals.el=    | ghostel replaces vterm; tmux panes are ghostel buffers; =C-c t= prefix spans both backends | =my-terminals.el= |
   | =init.el= (trailing)   | kubel, yasnippet, display-time, =vc-handled-backends=, uptimes off | =my-misc.el= |
+
+  tmux runs through those same ghostel buffers.  =site-lisp/ghostel-tmux=
+  (cloned from =dakra/ghostel-tmux=, GPL-3.0) speaks tmux control mode
+  (=tmux -CC=), so every pane is a real ghostel terminal and keeps its
+  scrollback, isearch, copy mode and =C-t= prefix map.  From the =C-c t= map:
+  =T= attaches to the session plain =tmux attach= would pick, =N= creates or
+  attaches by name, =s= switches session, =d= detaches (panes stay as read-only
+  snapshots, =ghostel-tmux-keep-detached-panes= is =t=) and =c= captures one pane
+  into a plain buffer.  ~ghostel-tmux-takeover-mode~ is on, so =tmux -CC= typed
+  in a ghostel shell turns that shell into the controller; the optional wrapper
+  in =site-lisp/ghostel-tmux/shell/= adds the =-CC= to a plain =tmux= there.
+
+  libghostty (module 0.67.0) does not implement =ESC k ... ST=, the "screen"
+  window-title sequence, and draws the title text into the grid instead.
+  Inside tmux =$TERM= is =screen-*=, the branch of oh-my-zsh's termsupport that
+  emits exactly that sequence, so every command left its first word on the next
+  line (=seq 1 5= rendered as =seq1=, =ls= as =lsci-...=).  =my-terminals.el=
+  advises ~ghostel-write-output~ to drop the sequence, holding an incomplete one
+  per buffer until the next chunk; the xterm =OSC 2= title still passes through.
 
   The ExHub backend is not an upstream module, and it no longer belongs to Emacs
   either: =lisp/local/my-exhub-process.el= owns its lifecycle.  It runs detached

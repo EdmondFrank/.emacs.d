@@ -7,7 +7,9 @@
 ;; module downloaded with `M-x ghostel-download-module') in place of vterm, and
 ;; takes `C-c t' over with an equivalent prefix map so both backends share one
 ;; key.  Ghostel buffers are named by directory, which keeps several terminals
-;; readable in the buffer list.
+;; readable in the buffer list.  Its sibling ghostel-tmux drives tmux control
+;; mode through those same buffers (C-c t T / N / s / d / c), so panes are
+;; ghostel terminals rather than a second terminal stack.
 
 ;;; Code:
 
@@ -25,8 +27,94 @@
 ;; `sanityinc/eat-map'.
 (fset 'my/terminal-map my/terminal-map)
 
+(defvar-local my/ghostel--screen-title-tail ""
+  "Bytes held back at the end of one `ghostel-write-output' call.
+An incomplete `ESC k ... ST' screen title, or a lone ESC that may begin
+one, is written with the next chunk.")
+
 (when (maybe-require-package 'ghostel)
   (setq ghostel-buffer-name-function #'ghostel-buffer-name-by-directory)
+
+  ;; libghostty (module 0.67.0) does not read `ESC k ... ST' -- the "screen"
+  ;; window-title sequence -- as a title; it draws the title text into the
+  ;; grid.  Inside tmux `$TERM' is screen-*, the branch of oh-my-zsh's
+  ;; termsupport that emits that sequence, so every command titles the window
+  ;; and leaves its first word on the next line (`seq 1 5' renders as "seq1",
+  ;; `ls' as "lsci-...").  The xterm OSC 2 title arrives too, so dropping the
+  ;; screen one loses nothing; the tail is kept per buffer because a sequence
+  ;; can straddle two writes.
+
+  (defun my/ghostel--strip-screen-titles (bytes)
+    "Return BYTES without `ESC k ... ST' screen window titles.
+A chunk that ends inside such a sequence is held in
+`my/ghostel--screen-title-tail' until the rest arrives."
+    (let* ((data (if (zerop (length my/ghostel--screen-title-tail))
+                     bytes
+                   (concat my/ghostel--screen-title-tail bytes)))
+           (pos 0)
+           (out nil))
+      (setq my/ghostel--screen-title-tail "")
+      (catch 'done
+        (while t
+          (let ((start (string-search "\033k" data pos)))
+            (unless start
+              (push (substring data pos) out)
+              (throw 'done nil))
+            (push (substring data pos start) out)
+            (let ((end (or (string-search "\a" data (+ start 2))
+                           (when-let* ((st (string-search "\033\\" data (+ start 2))))
+                             (+ st 2)))))
+              (cond
+               ((null end)
+                ;; Unterminated: hold the rest for the next chunk, unless it
+                ;; is implausibly long for a title.
+                (if (> (- (length data) start) 4096)
+                    (push (substring data start) out)
+                  (setq my/ghostel--screen-title-tail (substring data start)))
+                (throw 'done nil))
+               (t (setq pos end)))))))
+      (let ((result (apply #'concat (nreverse out))))
+        ;; A lone trailing ESC may be the first byte of a split `ESC k'.
+        (if (and (> (length result) 0)
+                 (eq (aref result (1- (length result))) ?\033))
+            (progn
+              (setq my/ghostel--screen-title-tail
+                    (concat "\033" my/ghostel--screen-title-tail))
+              (substring result 0 -1))
+          result))))
+
+  (defun my/ghostel--write-output-strip-titles (orig bytes &optional no-reply)
+    "Call ORIG on BYTES with screen window titles removed."
+    (funcall orig (my/ghostel--strip-screen-titles bytes) no-reply))
+
+  (unless (advice-member-p #'my/ghostel--write-output-strip-titles
+                           'ghostel-write-output)
+    (advice-add 'ghostel-write-output :around
+                #'my/ghostel--write-output-strip-titles))
+
+  ;; tmux control mode on top of the same terminals (site-lisp/ghostel-tmux):
+  ;; `ghostel-tmux-attach' turns a running session into pane buffers, each a
+  ;; real ghostel buffer, and `ghostel-tmux-takeover-mode' makes `tmux -CC'
+  ;; typed in a ghostel shell become the controller instead.  The library
+  ;; loads in ~30 ms and only adds the `C-t' prefix inside pane buffers.
+  (require 'ghostel-tmux)
+
+  ;; Tabs as tmux's status line would draw them: index, name, bell (`!') or
+  ;; unseen output (`#'), then the program's OSC 9;4 progress.
+  (setq ghostel-tmux-tab-name-function
+        (lambda (window)
+          (format "%s: %s%s%s"
+                  (plist-get window :index)
+                  (plist-get window :name)
+                  (cond ((plist-get window :bell) " !")
+                        ((plist-get window :activity) " #")
+                        (t ""))
+                  (or (plist-get window :status) "")))
+        ;; A detach keeps the panes as read-only snapshots, so scrollback
+        ;; survives it and re-attaching makes them live again.
+        ghostel-tmux-keep-detached-panes t)
+
+  (ghostel-tmux-takeover-mode 1)
 
   (defun my/ghostel-mode-setup ()
     "Keys ghostel buffers kept from the old vterm hook."
@@ -50,7 +138,12 @@
   (define-key my/terminal-map (kbd "G") #'ghostel-new)
   (define-key my/terminal-map (kbd "n") #'ghostel-next)
   (define-key my/terminal-map (kbd "p") #'ghostel-previous)
-  (define-key my/terminal-map (kbd "l") #'ghostel-list-buffers))
+  (define-key my/terminal-map (kbd "l") #'ghostel-list-buffers)
+  (define-key my/terminal-map (kbd "T") #'ghostel-tmux-attach)
+  (define-key my/terminal-map (kbd "N") #'ghostel-tmux-new)
+  (define-key my/terminal-map (kbd "s") #'ghostel-tmux-switch-session)
+  (define-key my/terminal-map (kbd "d") #'ghostel-tmux-detach)
+  (define-key my/terminal-map (kbd "c") #'ghostel-tmux-capture))
 
 (global-set-key (kbd "C-c t") 'my/terminal-map)
 

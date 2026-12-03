@@ -52,3 +52,6 @@
 [submodule "site-lisp/agent-shell-attention"]
 	path = site-lisp/agent-shell-attention
 	url = https://github.com/ultronozm/agent-shell-attention.el
+[submodule "site-lisp/ghostel-tmux"]
+	path = site-lisp/ghostel-tmux
+	url = https://github.com/dakra/ghostel-tmux
