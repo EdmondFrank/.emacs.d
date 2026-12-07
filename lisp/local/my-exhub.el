@@ -57,9 +57,11 @@
 (exhub-keys-mode 1)
 
 
-;; Codestral is served by the ExHub Elixir backend (Exhub.Fim.Server) which
-;; runs the completion requests concurrently and pushes results back over the
-;; WebSocket, so typing never blocks on HTTP.
+;; FIM defaults to MoArk's MiniCPM5-2B (`exhub-fim-moark-options' in
+;; site-lisp/exhub/exhub-fim.el).  Like Codestral, it is served by the ExHub
+;; Elixir backend (Exhub.Fim.Server), which runs the completion requests
+;; concurrently and pushes results back over the WebSocket, so typing never
+;; blocks on HTTP.
 (setq exhub-fim-provider 'moark)
 (add-hook 'org-mode-hook #'exhub-vault-mode)
 

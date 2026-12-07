@@ -109,6 +109,14 @@ pattern (and for how its ~overrides.eld~ seam manifest works).
   advises ~ghostel-write-output~ to drop the sequence, holding an incomplete one
   per buffer until the next chunk; the xterm =OSC 2= title still passes through.
 
+  The library's session commands (=s= and =d=, the =C-t= prefix inside panes)
+  find their controller by looking at the current buffer only, so they raised
+  "No active controller" whenever the pane was not the selected buffer -- the
+  normal case right after an attach, whose pane tmux reports asynchronously
+  and which therefore may never take the window.  =my-terminals.el= advises
+  ~ghostel-tmux--active-controller~ to fall back to a live session: one whose
+  pane a window shows, else the one whose pane was used most recently.
+
   The ExHub backend is not an upstream module, and it no longer belongs to Emacs
   either: =lisp/local/my-exhub-process.el= owns its lifecycle.  It runs detached
   (=bin/exhub daemon=, reparented to launchd), so =C-x C-c= leaves it running

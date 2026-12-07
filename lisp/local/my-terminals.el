@@ -116,6 +116,35 @@ A chunk that ends inside such a sequence is held in
 
   (ghostel-tmux-takeover-mode 1)
 
+  ;; `ghostel-tmux--active-controller' only looks at the current buffer, so
+  ;; `ghostel-tmux-switch-session', `ghostel-tmux-detach' and the `C-t' prefix
+  ;; fail with "No active controller" whenever the pane buffer is not the
+  ;; selected one -- after the pane failed to take the window (tmux reports it
+  ;; asynchronously), or after switching to another buffer.  Fall back to a
+  ;; live session: one whose pane a window shows, else the one whose pane was
+  ;; used most recently, else the only one.
+  (defun my/ghostel-tmux--fallback-controller ()
+    "Return the live tmux controller to act on from outside a pane buffer."
+    (let ((controllers (ghostel-tmux-controllers)))
+      (or (cl-loop for window in (window-list nil 'nomini)
+                   for controller = (ghostel-tmux-controller (window-buffer window))
+                   when (memq controller controllers)
+                   return controller)
+          (cl-loop for buffer in (buffer-list)
+                   for controller = (ghostel-tmux-controller buffer)
+                   when (memq controller controllers)
+                   return controller)
+          (car controllers))))
+
+  (defun my/ghostel-tmux--active-controller-anywhere (function)
+    "Call FUNCTION, falling back to `my/ghostel-tmux--fallback-controller'."
+    (or (funcall function) (my/ghostel-tmux--fallback-controller)))
+
+  (unless (advice-member-p #'my/ghostel-tmux--active-controller-anywhere
+                           'ghostel-tmux--active-controller)
+    (advice-add 'ghostel-tmux--active-controller :around
+                #'my/ghostel-tmux--active-controller-anywhere))
+
   (defun my/ghostel-mode-setup ()
     "Keys ghostel buffers kept from the old vterm hook."
     (local-set-key (kbd "C-\\") 'toggle-input-method)
