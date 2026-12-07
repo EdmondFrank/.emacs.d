@@ -60,7 +60,7 @@
 ;; Codestral is served by the ExHub Elixir backend (Exhub.Fim.Server) which
 ;; runs the completion requests concurrently and pushes results back over the
 ;; WebSocket, so typing never blocks on HTTP.
-(setq exhub-fim-provider 'codestral)
+(setq exhub-fim-provider 'moark)
 (add-hook 'org-mode-hook #'exhub-vault-mode)
 
 (setopt pi-coding-agent-project-trust-policy 'default)
